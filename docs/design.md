@@ -45,18 +45,18 @@ Other dirs: `internal/event` (shared Event type), `rules/` (built-in rules), `de
 
 Each batch stores the CID of the previous batch. The newest batch CID is the **head**, published via IPNS and pubsub.
 
-Batch format (DAG-JSON; field order is part of the format):
+Batch format (DAG-JSON). The codec sorts map keys by their UTF-8 bytes and strips whitespace, so struct field order never reaches the encoded bytes. The example below is shown in that encoded order:
 
 ```json
 {
-  "v": 1,
+  "events": [ { "action": "ssh_fail", "host": "…", "raw": "…", "source": "auth", "ts": "…", "user": "…" } ],
   "node_id": "12D3KooW…",
-  "seq": 43,
   "prev": { "/": "bafy…c3" },
-  "ts_start": "2026-11-25T17:40:00Z",
+  "seq": 43,
+  "sig": "base64(ed25519(node_key, cid_of_batch_without_sig))",
   "ts_end": "2026-11-25T17:40:10Z",
-  "events": [ { "ts": "…", "host": "…", "source": "auth", "user": "…", "action": "ssh_fail", "raw": "…" } ],
-  "sig": "base64(ed25519(node_key, cid_of_batch_without_sig))"
+  "ts_start": "2026-11-25T17:40:00Z",
+  "v": 1
 }
 ```
 
@@ -72,7 +72,7 @@ Batch format (DAG-JSON; field order is part of the format):
 
 ### Verification
 
-`cairn verify` walks head → genesis and fails on: CID mismatch (edit), broken/missing `prev` (delete), `seq` gap or regression, bad signature, local head differing from peer-reported heads (rewrite).
+`cairn verify` walks head → genesis and fails on: CID mismatch (edit), non-canonical bytes (re-encoding the decoded batch with `seal.Encode()` must reproduce the stored bytes exactly), broken/missing `prev` (delete), `seq` gap or regression, bad signature, local head differing from peer-reported heads (rewrite).
 
 ## Alert flow
 
@@ -125,19 +125,34 @@ actions:
 | Topic | Payload | Purpose |
 |---|---|---|
 | `cairn/heartbeat` | `{node_id, ts, head}` every 5s | Detect silent/killed agents (quorum of 3 peers → alert) |
-| `cairn/heads` | `{node_id, seq, head_cid, sig}` | Remember peers' heads to detect rewrites |
+| `cairn/heads` | `{node_id, seq, head_cid, sig}` | Remember peers' heads to detect rewrites; holders fetch and pin new batches (see Retention) |
 | `cairn/alerts` | `{alert, bundle_cid}` | Fan-out alerts; peers pin evidence |
 
-All messages are signed with the node's libp2p key. Drop unsigned or unknown-peer messages.
+All messages are signed with the node's libp2p key. Drop unsigned or unknown-peer messages. The peer allowlist is the root of trust: an attacker who can enroll peers can grind peer IDs into a node's holder set.
+
+### Retention
+
+Peers keep copies of each other's recent batches, so wiping a node's IPFS data doesn't erase what happened.
+
+- **Holders:** each node's batches are pinned by k peers (default 2). Rendezvous hashing picks them: every peer P on the allowlist scores `hash(owner.id ‖ P.id)` and the top k win. Every node computes the same answer without coordination, and the owner can't choose its own holders. If a holder leaves, the next-ranked peer takes over and backfills the window.
+- **Pinning:** holders pin each batch individually (direct pin). A recursive pin of the head would follow `prev` back to genesis.
+- **Window:** time-based, 24h by default, configurable. Count-based expiry is not allowed: an attacker could flood batches to push incriminating ones out.
+- **Storage cap:** per owner node, default 1 GiB, configurable (provisional; revisit with real batch sizes after M1). It bounds what a flooding node can make its holders store. When it's hit, the holder stops pinning that owner's new batches and alerts; it never evicts inside the window. Being per owner, one flooding node can't crowd out backups of the others sharing a holder.
+- **Freeze on conflict:** when a holder sees a head that conflicts with one it recorded, it stops expiring that node's pins until an operator clears the freeze.
+- **Unfetchable batches:** if a holder can't fetch a gossiped batch within a timeout, it alerts.
+
+Open for M3: the fetch timeout, how operators clear a freeze, and length-prefixing in the score hash.
 
 ## Stack and conventions
 
-- Go 1.23+, embedded Kubo/boxo, go-libp2p-pubsub, nxadm/tail, go-systemd sdjournal, `modernc.org/sqlite` (no CGO), yaml.v3, cobra, `log/slog`.
-- Commands: `make build`, `make test` (`-race`), `make lint`, `make demo`. A change is done when `make test lint` passes.
+- Go 1.27, module path `melonlorrd/cairn`. Embedded Kubo/boxo, go-libp2p-pubsub, go-systemd sdjournal, `modernc.org/sqlite` (no CGO), `go.yaml.in/yaml/v3`, `log/slog`. File tailing and the CLI use the stdlib only (own tailer; `flag`, no cobra).
+- Tooling lives in `flake.nix` (no Makefile). `nix develop` (or direnv) gives the dev shell; `nix build` builds; `nix flake check` runs the tests (`-race`) and lint; `nix run .#demo` runs the demo. A change is done when `nix flake check` passes.
+- **Functional core, imperative shell.** Decisions (parsing, redaction, batching, encoding, CIDs, verification, rule evaluation) are pure functions over values: no I/O, no clock, no randomness, no globals. The shell (files, IPFS, network, `time.Now`, signals) gathers inputs, calls the core and performs the effects the core asks for. Core code is tested with plain values, without mocks.
+- No comments that restate the code. Names and structure carry the meaning; a comment is only for a *why* the code can't show (a non-obvious constraint, a spec reference, a rejected alternative).
 - Errors wrapped with context (`fmt.Errorf("seal batch %d: %w", seq, err)`); no panics outside `main`.
 - `context.Context` everywhere; every goroutine exits on cancel.
 - `slog` structured fields; never log raw event payloads at info level.
-- Table-driven tests. Sealer and verifier need a test per failure mode (edit, delete, reorder, gap, bad sig).
+- Table-driven tests. Sealer and verifier need a test per failure mode (edit, delete, reorder, gap, bad sig, non-canonical encoding).
 - One config file `/etc/cairn/cairn.yaml`; env overrides use the `CAIRN_` prefix.
 - Minimal dependencies.
 
@@ -145,6 +160,6 @@ All messages are signed with the node's libp2p key. Drop unsigned or unknown-pee
 
 - [ ] **M1** Single node: collector (auth.log), sealer, IPFS store, `verify`
 - [ ] **M2** Rules engine, evidence bundles, Slack webhook
-- [ ] **M3** Pubsub mesh: heartbeats, head sharing, evidence pinning
+- [ ] **M3** Pubsub mesh: heartbeats, head sharing, evidence pinning, batch retention on k holders
 - [ ] **M4** Web UI: timeline, verify button, evidence browser
 - [ ] **M5** Responder actions with audit trail
