@@ -9,6 +9,19 @@ Newest first. One entry per design decision or non-trivial fix.
 - **Why / what forced it:**
 -->
 
+## 2026-11-29: Batch signing identity
+- **Decided:**
+  - **Expected identity:** verify takes the key from the ed25519 peer ID in `node_id` and *also* requires `node_id` to equal an expected node ID passed in by the caller (`verify.CheckSig(batch, expected)`). `seal.Sign()` sets `node_id` from the signing key.
+  - **Ed25519 only:** RSA and secp256k1 node IDs are rejected.
+  - **One key per chain, no rotation in v1:** a new key means a new chain, and an operator decides about the old one.
+  - **The key is created only by `cairn init`:** the daemon refuses to start without one (implemented with the CLI/sealer).
+- **Alternatives:**
+  - Self-certifying only (trust whatever key `node_id` names): an attacker can generate a new key and write a complete, internally valid replacement chain under it.
+  - In-chain rotation (a batch signed by the old key naming the new one). Considered and deferred: it doesn't recover from a compromised key (the attacker can sign a rotation too), it makes the expected signer depend on earlier batches, and since the batch key *is* the libp2p identity, rotating it changes the peer ID, the allowlist and the rendezvous holder set. Revisit in M3 or later with a `v: 2` bump.
+  - Any libp2p key type: RSA peer IDs are hashes, so verify would need a key lookup.
+  - Generating the key on first start: a deleted key would silently become a new identity and a new genesis, which looks like a fresh node instead of an attack.
+- **Why / what forced it:** The expected-identity check is the only thing that catches a forged chain. Known limit: root on the box can read the real key and re-sign a rewritten history; only peer-held heads (M3) catch that.
+
 ## 2026-11-29: Encode rejects zero timestamps
 - **Decided:** `seal.Encode()` fails with `ErrZeroTime` if `ts_start`, `ts_end` or any event `ts` is Go's zero time (`0001-01-01T00:00:00Z`). When the collector can't parse a line's time it uses the receive time and keeps the original text in `raw`.
 - **Alternatives:** Allow the zero time to mean "unknown". Rejected: "unknown" and "parser bug" become indistinguishable.

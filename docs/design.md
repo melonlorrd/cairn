@@ -58,8 +58,13 @@ internal/event/
 internal/seal/
   batch.go         core   Batch type, Version, sentinel errors
   encode.go        core   Encode, EncodeUnsigned, Decode, CID (canonical DAG-JSON)
+  sign.go          core   SigningPayload, Sign (ed25519 is deterministic, so signing is pure)
   encode_test.go          table-driven tests over plain values
-  testdata/               golden batch bytes and CID; checked against kubo by checks.interop
+  sign_test.go            signing tests against a fixed-seed test key
+  testdata/               golden batch bytes, CID and signature; checked against kubo by checks.interop
+internal/verify/
+  sig.go           core   CheckSig(batch, expected node ID)
+  sig_test.go             every way a signature or identity can be wrong
 flake.nix                 dev shell, build, checks (test -race, lint, interop)
 .golangci.yml             standard linters + errorlint, gofmt, FCIS rules (depguard, forbidigo)
 docs/                     design.md (this file), log.md (decisions)
@@ -95,6 +100,8 @@ Batch format (DAG-JSON). The codec sorts map keys by their UTF-8 bytes and strip
 
 - **CID:** CIDv1, dag-json codec, sha2-256, over the batch encoded without `sig` (`seal.EncodeUnsigned`).
 - **`sig`:** ed25519 with the node's libp2p key over `"cairn-batch-v1:" ‖ cid.Bytes()`. The prefix keeps batch signatures distinct from libp2p pubsub signatures made with the same key.
+- **`node_id`** is the ed25519 libp2p peer ID of the signing key; `seal.Sign()` sets it from the key, so the two can't disagree. Only ed25519 is accepted: its peer ID embeds the public key, so verify needs no key lookup. One key per chain; there is no rotation in v1. A new key means a new chain (see `docs/log.md`).
+- **The node key** is created only by an explicit `cairn init`; the daemon refuses to start without it, so a deleted key fails loudly instead of silently starting a new identity and genesis.
 - **Events:** fixed core fields (`ts`, `host`, `source`, `action`, `raw`); source-specific values go in `fields` (string → string).
 - **Empty values are omitted** (empty strings, empty `fields`, empty `sig`). `prev` is always present: `null` only for genesis.
 - **Timestamps** are UTC RFC 3339 with exactly 9 fractional digits, and never the zero time: `seal.Encode()` rejects an unset `ts`, `ts_start` or `ts_end`. A collector that can't parse a line's time uses its receive time; the original text stays in `raw`.
@@ -114,7 +121,11 @@ Batch format (DAG-JSON). The codec sorts map keys by their UTF-8 bytes and strip
 
 ### Verification
 
-`cairn verify` walks head → genesis and fails on: CID mismatch (edit), non-canonical bytes (re-encoding the decoded batch with `seal.Encode()` must reproduce the stored bytes exactly), broken/missing `prev` (delete), `seq` gap or regression, bad signature, local head differing from peer-reported heads (rewrite).
+`cairn verify` walks head → genesis and fails on: CID mismatch (edit), non-canonical bytes (re-encoding the decoded batch with `seal.Encode()` must reproduce the stored bytes exactly), broken/missing `prev` (delete), `seq` gap or regression, bad signature, a `node_id` other than the expected node's (forged chain), local head differing from peer-reported heads (rewrite).
+
+Verify is always given the **expected node ID** (from config, the allowlist or peers' recorded heads) and checks every batch against it (`verify.CheckSig`).
+
+**What a single node can and can't prove.** Verify proves that nothing changed after a batch was sealed, and that the chain was signed by the expected node. It can't catch root on the box reading the node key and re-signing a rewritten history: the `node_id` matches and every signature is valid. Only heads held off-box (M3) catch that, as a conflict with a head peers already recorded.
 
 ## Alert flow
 

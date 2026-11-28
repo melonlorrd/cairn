@@ -100,7 +100,10 @@ func mustEncode(t *testing.T, b Batch) []byte {
 }
 
 func TestGolden(t *testing.T) {
-	b := goldenBatch(t)
+	b, err := Sign(goldenBatch(t), testKey(t, 1))
+	if err != nil {
+		t.Fatalf("Sign: %v", err)
+	}
 	unsigned, err := EncodeUnsigned(b)
 	if err != nil {
 		t.Fatalf("EncodeUnsigned: %v", err)

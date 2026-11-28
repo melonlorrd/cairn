@@ -19,7 +19,7 @@
         pname = "cairn";
         inherit version;
         src = self;
-        vendorHash = "sha256-QPSwvA0dXqJgaE0/2RQ2uilOp0KoL6IThOPptzwNc1I=";
+        vendorHash = "sha256-kgyCbixP+PRMp8qQkJ1nHfFmf83GxrrKBAAZ+8nqXzU=";
         subPackages = [ "cmd/cairn" ];
         env.CGO_ENABLED = "0";
         ldflags = [ "-s" "-w" "-X main.version=${version}" ];
