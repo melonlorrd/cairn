@@ -4,6 +4,43 @@ linters:
   default: standard
   enable:
     - errorlint
+    - depguard
+    - forbidigo
+
+  settings:
+    depguard:
+      rules:
+        functional-core:
+          files:
+            - "$all"
+            - "!$test"
+            - "!**/*_shell.go"
+          deny:
+            - pkg: os
+              desc: core is pure; move I/O to a *_shell.go file
+            - pkg: io/fs
+              desc: core is pure; move I/O to a *_shell.go file
+            - pkg: net
+              desc: core is pure; move network code to a *_shell.go file
+            - pkg: syscall
+              desc: core is pure; move syscalls to a *_shell.go file
+            - pkg: log
+              desc: core returns values; log in a *_shell.go file
+            - pkg: math/rand
+              desc: core is deterministic; pass randomness in
+            - pkg: crypto/rand
+              desc: core is deterministic; pass randomness in
+    forbidigo:
+      analyze-types: true
+      forbid:
+        - pattern: ^time\.(Now|Since|Until|Sleep|After|AfterFunc|Tick|NewTimer|NewTicker)$
+          msg: core is deterministic; pass the time in from a *_shell.go file
+
+  exclusions:
+    rules:
+      - path: (_shell|_test)\.go$
+        linters:
+          - forbidigo
 
 formatters:
   enable:

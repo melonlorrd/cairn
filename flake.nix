@@ -19,7 +19,7 @@
         pname = "cairn";
         inherit version;
         src = self;
-        vendorHash = null;
+        vendorHash = "sha256-QPSwvA0dXqJgaE0/2RQ2uilOp0KoL6IThOPptzwNc1I=";
         subPackages = [ "cmd/cairn" ];
         env.CGO_ENABLED = "0";
         ldflags = [ "-s" "-w" "-X main.version=${version}" ];
@@ -47,6 +47,8 @@
                 export GOCACHE=$TMPDIR/go-cache
                 export GOPATH=$TMPDIR/go
                 export GOPROXY=off
+                export GOFLAGS=-mod=vendor
+                cp -r --no-preserve=mode ${cairn.goModules} vendor
                 ${script}
                 touch $out
               '';
@@ -65,6 +67,18 @@
           lint = goCheck "lint" [ pkgs.golangci-lint ] ''
             export GOLANGCI_LINT_CACHE=$TMPDIR/golangci-cache
             golangci-lint run ./...
+          '';
+
+          # kubo re-encodes the input, so a match also proves our bytes are what stock IPFS produces.
+          interop = pkgs.runCommand "cairn-interop" { nativeBuildInputs = [ pkgs.kubo ]; } ''
+            export IPFS_PATH=$TMPDIR/ipfs
+            ipfs init --empty-repo >/dev/null
+            golden=${self}/internal/seal/testdata
+            got=$(ipfs dag put --input-codec dag-json --store-codec dag-json --hash sha2-256 < $golden/golden-unsigned.dag-json)
+            want=$(cat $golden/golden.cid)
+            [ "$got" = "$want" ] || { echo "kubo CID $got != golden $want"; exit 1; }
+            ipfs block get "$got" | cmp - $golden/golden-unsigned.dag-json
+            touch $out
           '';
         });
 

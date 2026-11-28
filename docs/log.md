@@ -9,6 +9,39 @@ Newest first. One entry per design decision or non-trivial fix.
 - **Why / what forced it:**
 -->
 
+## 2026-11-29: Encode rejects zero timestamps
+- **Decided:** `seal.Encode()` fails with `ErrZeroTime` if `ts_start`, `ts_end` or any event `ts` is Go's zero time (`0001-01-01T00:00:00Z`). When the collector can't parse a line's time it uses the receive time and keeps the original text in `raw`.
+- **Alternatives:** Allow the zero time to mean "unknown". Rejected: "unknown" and "parser bug" become indistinguishable.
+- **Why / what forced it:** Traditional auth.log lines have no year or time zone, so the collector will sometimes fail to parse. A silently unset time would be sealed permanently (batches are immutable), would fall outside every detection window (a brute force could slip under the threshold), and would still verify. Rejecting it makes the bug fail loudly at seal time.
+- **Deferred to step 4:** whether `ts_start ≤ ts_end` and "event `ts` within the window" are enforced. Not in `Encode`: clock jumps and the receive-time fallback can put real events outside the window, and rejecting them would drop evidence.
+
+## 2026-11-29: Verify owns every signature rule
+- **Decided:** `seal.Decode()` checks structure only and accepts a `sig` of any length (or none). `internal/verify` rejects missing, wrong-length and invalid signatures (`ErrBadSig`).
+- **Alternatives:** Decode rejects a `sig` that isn't 64 bytes. Gives an earlier, clearer error, but splits the signature rules across two layers, and verify must still handle a missing `sig`.
+- **Why / what forced it:** The outcome is the same either way (the batch is rejected); only the layer differs. One place for all signature rules is easier to review as tier 1 and can't drift into a gap where one layer was fixed and the other wasn't.
+
+## 2026-11-29: Lint enforces the functional core / imperative shell split
+- **Decided:** Shell files are named `*_shell.go`; every other non-test file is core. golangci-lint `depguard` blocks `os`, `io/fs`, `net`, `syscall`, `log`, `math/rand`, `crypto/rand` in core files; `forbidigo` blocks `time.Now` and the other clock/timer functions. `cmd/cairn/main.go` split into `dispatch.go` (core) and `main_shell.go` so the rule has no exceptions.
+- **Alternatives:** Separate core and shell packages (e.g. `seal` and `sealer`): clear boundaries but twice the packages. Document the rule and rely on review: nothing stops drift.
+- **Why / what forced it:** The reviewer asked for the structure to be obvious. A lint rule makes "core does no I/O" a property `nix flake check` proves on every change. What lint can't check, shell files staying thin and no mutable globals, stays a review item.
+
+## 2026-11-29: Batch strings must be valid UTF-8
+- **Decided:** `seal.Encode()` rejects any string (batch or event field, `fields` key or value) that isn't valid UTF-8. `raw` stays a string. The collector (step 6) escapes invalid bytes as visible `\xNN` text before sealing.
+- **Alternatives:** Let the codec handle it. Replace bad bytes with U+FFFD in the collector: loses the attacker's actual bytes. Store `raw` as DAG-JSON bytes: lossless but unreadable, about a third larger.
+- **Why / what forced it:** go-ipld-prime's dagjson encoder silently replaces invalid UTF-8 with an escaped `�`; decoding and re-encoding then writes U+FFFD as raw UTF-8, so the bytes differ. With strict canonical verification, an attacker logging in with a username containing `0xff` would make an honest batch fail `cairn verify`: cheap false tamper alarms, and the evidence altered. Found by probing the codec before writing 2a.
+- **Open for step 6:** `\xNN` escaping makes a literal backslash in a log line ambiguous unless backslashes are escaped too.
+
+## 2026-11-29: Batch format v1 details
+- **Decided:**
+  - CID is CIDv1, dag-json codec, sha2-256, over the batch encoded without `sig`.
+  - `sig` is ed25519 with the node's libp2p key over `"cairn-batch-v1:" ‖ cid.Bytes()`, stored as DAG-JSON bytes (`{"/":{"bytes":…}}`).
+  - Events have fixed core fields (`ts`, `host`, `source`, `action`, `raw`) plus `fields` (string → string) for source-specific values.
+  - Empty values are omitted; `prev` is always present, `null` only for genesis.
+  - Timestamps are UTC RFC 3339 with exactly 9 fractional digits. `seq` is `int64`, negative values rejected.
+  - A golden batch in `internal/seal/testdata/` is checked against stock kubo (`checks.interop`).
+- **Alternatives:** blake3 (weaker IPFS tooling support, speed irrelevant at this size). Stdlib ed25519 now, libp2p key in M3 (forces a `node_id` and key format change later). Signing the bare CID (the same key signs pubsub messages, so signatures could be confused across contexts). One flat Event struct (grows with every source). `sig` as a base64 string (meaning lives only in convention; padding variants). Genesis without a `prev` key (verify can't tell "genesis" from "lost its prev"). `uint64` seq (IPLD ints are signed; one more conversion).
+- **Why / what forced it:** Each of these changes every CID, so they had to be fixed before the first chain exists. Kubo interop makes "our CID is the standard one" a checked fact instead of an assumption.
+
 ## 2026-11-29: CLI fails when stdout can't be written
 - **Decided:** Commands return their stdout, stderr and exit code as values; `main` writes them. A failed stdout write is reported on stderr and turns exit 0 into exit 1 (a non-zero code is kept). A failed stderr write is ignored explicitly (`_, _ =`).
 - **Alternatives:** Ignore all output write errors (exit 0 even when nothing was printed). Exclude `fmt.Fprint*`/`WriteString` from errcheck globally: rejected, because it also hides unchecked writes in the sealer and store.

@@ -16,6 +16,7 @@ I'm using this project to learn AI-driven development. I make the design decisio
 ### Tests first
 - I give the test cases, or approve your list, before you implement. Don't add cases that silently change the spec; propose them.
 - For tier-1 code, show that each test can fail: break the code on purpose, confirm the test goes red, then restore it.
+- When breaking code to show a test can fail, confirm the break applied and compiles, and that the failure is the intended test, not a build error.
 - A change is done when `nix flake check` passes, not when you say so.
 
 ### Implementing

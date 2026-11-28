@@ -41,6 +41,32 @@ flowchart TD
 
 Other dirs: `internal/event` (shared Event type), `rules/` (built-in rules), `deploy/` (systemd unit, 3-node docker-compose demo).
 
+## Code layout
+
+The code follows **functional core, imperative shell** (see conventions). **Core** code is pure: values in, values out, no I/O, clock, randomness or globals. **Shell** code does the effects and contains as little logic as possible. Every file is one or the other, never both:
+
+- **Shell files are named `*_shell.go`.** Every other non-test `.go` file is core.
+- **Lint enforces it** (`.golangci.yml`): `depguard` blocks `os`, `io/fs`, `net`, `syscall`, `log`, `math/rand` and `crypto/rand` in core files, and `forbidigo` blocks `time.Now` and the other clock and timer functions. Tests are exempt, since they read golden files.
+
+```
+cmd/cairn/
+  dispatch.go      core   dispatch(args, version) → outcome{stdout, stderr, code}
+  main_shell.go    shell  main(): reads os.Args, writes stdout/stderr, exits
+  main_test.go            table-driven tests of dispatch
+internal/event/
+  event.go         core   Event type
+internal/seal/
+  batch.go         core   Batch type, Version, sentinel errors
+  encode.go        core   Encode, EncodeUnsigned, Decode, CID (canonical DAG-JSON)
+  encode_test.go          table-driven tests over plain values
+  testdata/               golden batch bytes and CID; checked against kubo by checks.interop
+flake.nix                 dev shell, build, checks (test -race, lint, interop)
+.golangci.yml             standard linters + errorlint, gofmt, FCIS rules (depguard, forbidigo)
+docs/                     design.md (this file), log.md (decisions)
+```
+
+**Reviewer check:** lint proves core files don't do I/O. What it can't prove is that shell files stay thin. A branch in a `*_shell.go` file that decides something (as opposed to handling an I/O error) belongs in the core.
+
 ## Hash chain
 
 Each batch stores the CID of the previous batch. The newest batch CID is the **head**, published via IPNS and pubsub.
@@ -49,16 +75,32 @@ Batch format (DAG-JSON). The codec sorts map keys by their UTF-8 bytes and strip
 
 ```json
 {
-  "events": [ { "action": "ssh_fail", "host": "…", "raw": "…", "source": "auth", "ts": "…", "user": "…" } ],
+  "events": [ {
+    "action": "ssh_fail",
+    "fields": { "port": "52144", "src_ip": "203.0.113.7", "user": "root" },
+    "host": "web-1",
+    "raw": "…",
+    "source": "auth",
+    "ts": "2026-11-25T17:40:01.123456789Z"
+  } ],
   "node_id": "12D3KooW…",
-  "prev": { "/": "bafy…c3" },
+  "prev": { "/": "bagu…" },
   "seq": 43,
-  "sig": "base64(ed25519(node_key, cid_of_batch_without_sig))",
-  "ts_end": "2026-11-25T17:40:10Z",
-  "ts_start": "2026-11-25T17:40:00Z",
+  "sig": { "/": { "bytes": "<base64, no padding>" } },
+  "ts_end": "2026-11-25T17:40:10.000000000Z",
+  "ts_start": "2026-11-25T17:40:00.000000000Z",
   "v": 1
 }
 ```
+
+- **CID:** CIDv1, dag-json codec, sha2-256, over the batch encoded without `sig` (`seal.EncodeUnsigned`).
+- **`sig`:** ed25519 with the node's libp2p key over `"cairn-batch-v1:" ‖ cid.Bytes()`. The prefix keeps batch signatures distinct from libp2p pubsub signatures made with the same key.
+- **Events:** fixed core fields (`ts`, `host`, `source`, `action`, `raw`); source-specific values go in `fields` (string → string).
+- **Empty values are omitted** (empty strings, empty `fields`, empty `sig`). `prev` is always present: `null` only for genesis.
+- **Timestamps** are UTC RFC 3339 with exactly 9 fractional digits, and never the zero time: `seal.Encode()` rejects an unset `ts`, `ts_start` or `ts_end`. A collector that can't parse a line's time uses its receive time; the original text stays in `raw`.
+- **Signature rules live only in `internal/verify`**: missing, wrong-length and invalid `sig` all fail there. `seal.Decode()` checks structure only.
+- **Strings must be valid UTF-8**; `seal.Encode()` rejects anything else (the codec would otherwise replace bad bytes lossily). The collector escapes invalid bytes as visible `\xNN` text before sealing.
+- A golden batch lives in `internal/seal/testdata/`; `checks.interop` confirms stock kubo produces the same bytes and CID.
 
 ### Invariants
 
