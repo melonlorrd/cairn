@@ -19,7 +19,20 @@ type Batch struct {
 	TSStart time.Time
 	TSEnd   time.Time
 	Events  []event.Event
+	Cursor  map[string][]Segment // keyed by source name
 	Sig     []byte
+}
+
+type Segment struct {
+	File FileID
+	From int64
+	To   int64
+}
+
+type FileID struct {
+	Dev         uint64
+	Ino         uint64
+	Fingerprint []byte // sha2-256 of the file's first line; empty until it has one
 }
 
 var (
@@ -29,6 +42,7 @@ var (
 	ErrGenesisWithPrev = errors.New("genesis batch with prev")
 	ErrInvalidUTF8     = errors.New("string is not valid UTF-8")
 	ErrZeroTime        = errors.New("zero timestamp")
+	ErrBadCursor       = errors.New("invalid cursor")
 	ErrNonCanonical    = errors.New("non-canonical encoding")
 	ErrMalformed       = errors.New("malformed batch")
 )

@@ -9,6 +9,31 @@ Newest first. One entry per design decision or non-trivial fix.
 - **Why / what forced it:**
 -->
 
+## 2026-11-29: Collector cursors are sealed in every batch
+- **Decided:** Each batch carries `cursor`: per source name, a list of segments `{file, from, to}` giving the exact byte range of each file the batch covers. A file is identified by device, inode and the sha2-256 of its first line. A rotation inside one window gives two segments; an empty batch has `from == to`. Offsets always end on a line boundary. On restart the sealer resumes from the head batch's cursor; the only local state is a head file (head CID and `seq`). Checking that cursors join up across batches is deferred to M2 or later; the data is sealed from the first batch.
+- **Alternatives:**
+  - A local state file holding the head and the offsets, written atomically: no format change, but a second source of truth (a restored old state file makes the sealer fork its own chain), and root can move an offset forward to skip lines without leaving a trace.
+  - Only the end offset per source: a batch's own range would depend on the previous batch, and a rotation inside one window can't be expressed.
+  - Identify files by device and inode only: inode numbers are reused after logrotate deletes an old file, so a restart can resume in the wrong file and silently skip its first bytes. The first-line hash catches that, and copytruncate too.
+  - Identify files by path: rotation renames them.
+- **Why / what forced it:** Sealing offsets with the events commits both in one step, so a crash can't lose or duplicate lines. It also makes the chain evidence of log coverage: a skipped byte range becomes visible. It's cheap only before the format freezes at the end of M1.
+- **Known gap:** a source whose file has no complete first line yet has no fingerprint and must not be resumed by identity alone (collector, step 6).
+
+## 2026-11-29: Sealer batching, empty windows, time and missing state
+- **Decided:**
+  - A batch closes at the end of its time window (default 10s) or when its encoded size reaches a cap (default 512 KiB), whichever comes first.
+  - Empty windows are skipped, but after an idle time (default 60s) an empty batch is sealed as proof the agent is alive.
+  - `ts_start`/`ts_end` are the sealer's clock and are information only in M1: verify checks no time ordering; the sealer clamps so `ts_start ≤ ts_end` if the clock jumps back. Event `ts` is unconstrained.
+  - If the head file is missing or corrupt, the daemon refuses to start.
+- **Alternatives:**
+  - Time-only windows: a flood of failed logins could produce a batch above kubo's ~1 MiB block limit, which seals fine but can't be fetched by holders.
+  - Count-only batches.
+  - Sealing every empty window: about 8,640 batches a day.
+  - Skipping empty windows entirely: "agent killed" and "nothing happened" look the same.
+  - Verify requiring continuous, forward-moving windows: a clock jump or a restart would look like tampering.
+  - Starting a new genesis when state is missing: a wiped node would look like a fresh one.
+- **Why / what forced it:** The size cap keeps every batch fetchable by peers. The idle batch bounds the "was it down or quiet?" ambiguity to 60s at most 1,440 extra batches a day. Live silence detection comes from M3 heartbeats.
+
 ## 2026-11-29: M2 notifier is a generic templated webhook, not Slack
 - **Decided:** M2 ships one configurable webhook notifier (URL, method, headers, a Go template for the body) instead of a Slack integration. It's tested against a local webhook server.
 - **Alternatives:** Built-in Slack (and later Discord) notifiers: one integration per service, each with its own payload format and test setup.

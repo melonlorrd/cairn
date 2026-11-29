@@ -2,8 +2,10 @@ package seal
 
 import (
 	"bytes"
+	"crypto/sha256"
 	"errors"
 	"flag"
+	"math"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -58,8 +60,19 @@ func goldenBatch(t *testing.T) Batch {
 				Raw:    "tab\tnewline\nbackslash\\ quote\" é   \x01",
 			},
 		},
+		Cursor: map[string][]Segment{
+			"auth": {
+				{File: FileID{Dev: 64769, Ino: 1311, Fingerprint: fingerprint("Nov 25 00:00:01 web-1 sshd[1]: first line\n")}, From: 81920, To: 84211},
+				{File: FileID{Dev: 64769, Ino: 1402}, From: 0, To: 0},
+			},
+		},
 		Sig: sig,
 	}
+}
+
+func fingerprint(firstLine string) []byte {
+	sum := sha256.Sum256([]byte(firstLine))
+	return sum[:]
 }
 
 func genesis() Batch {
@@ -147,6 +160,19 @@ func TestRoundTrip(t *testing.T) {
 		{name: "golden", batch: goldenBatch(t)},
 		{name: "genesis", batch: genesis()},
 		{name: "unsigned", batch: func() Batch { b := goldenBatch(t); b.Sig = nil; return b }()},
+		{name: "still alive: empty range", batch: func() Batch {
+			b := genesis()
+			b.Cursor = map[string][]Segment{"auth": {{File: FileID{Dev: 1, Ino: 2, Fingerprint: fingerprint("x\n")}, From: 500, To: 500}}}
+			return b
+		}()},
+		{name: "inode and dev at or above 2^63", batch: func() Batch {
+			b := genesis()
+			b.Cursor = map[string][]Segment{"auth": {
+				{File: FileID{Dev: math.MaxUint64, Ino: 1 << 63}, From: 0, To: 10},
+				{File: FileID{Dev: 1 << 63, Ino: math.MaxUint64}, From: 0, To: 0},
+			}}
+			return b
+		}()},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -168,6 +194,7 @@ func TestRoundTrip(t *testing.T) {
 
 func TestDecodeRejects(t *testing.T) {
 	canonical := string(mustEncode(t, genesis()))
+	withCursor := string(mustEncode(t, goldenBatch(t)))
 	tests := []struct {
 		name  string
 		input string
@@ -185,6 +212,10 @@ func TestDecodeRejects(t *testing.T) {
 		{name: "seq 1 with null prev", input: strings.Replace(canonical, `"seq":0`, `"seq":1`, 1), want: ErrMissingPrev},
 		{name: "not json", input: `{`, want: ErrMalformed},
 		{name: "zero ts_start", input: strings.Replace(canonical, `2026-11-25T17:00:00.000000000Z`, `0001-01-01T00:00:00.000000000Z`, 1), want: ErrZeroTime},
+		{name: "unknown key in segment", input: strings.Replace(withCursor, `"from":81920`, `"extra":1,"from":81920`, 1), want: ErrMalformed},
+		{name: "unknown key in file", input: strings.Replace(withCursor, `"dev":64769`, `"dev":64769,"extra":1`, 1), want: ErrMalformed},
+		{name: "from as string", input: strings.Replace(withCursor, `"from":81920`, `"from":"81920"`, 1), want: ErrMalformed},
+		{name: "empty segment list", input: strings.Replace(withCursor, `"cursor":{"auth":[`, `"cursor":{"auth":[],"syslog":[`, 1), want: ErrBadCursor},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -216,6 +247,12 @@ func TestEncodeRejects(t *testing.T) {
 		{name: "zero ts_start", mutate: func(b *Batch) { b.TSStart = time.Time{} }, want: ErrZeroTime},
 		{name: "zero ts_end", mutate: func(b *Batch) { b.TSEnd = time.Time{} }, want: ErrZeroTime},
 		{name: "zero event ts", mutate: func(b *Batch) { b.Events[1].TS = time.Time{} }, want: ErrZeroTime},
+		{name: "cursor to before from", mutate: func(b *Batch) { b.Cursor["auth"][0].To = 100 }, want: ErrBadCursor},
+		{name: "cursor negative from", mutate: func(b *Batch) { b.Cursor["auth"][1].From = -1 }, want: ErrBadCursor},
+		{name: "cursor 31-byte fingerprint", mutate: func(b *Batch) { b.Cursor["auth"][0].File.Fingerprint = make([]byte, 31) }, want: ErrBadCursor},
+		{name: "cursor empty source name", mutate: func(b *Batch) { b.Cursor[""] = b.Cursor["auth"] }, want: ErrBadCursor},
+		{name: "cursor invalid utf8 source name", mutate: func(b *Batch) { b.Cursor["a\xff"] = b.Cursor["auth"] }, want: ErrInvalidUTF8},
+		{name: "cursor empty segment list", mutate: func(b *Batch) { b.Cursor["syslog"] = []Segment{} }, want: ErrBadCursor},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -228,6 +265,12 @@ func TestEncodeRejects(t *testing.T) {
 				t.Errorf("EncodeUnsigned error = %v, want %v", err, tt.want)
 			}
 		})
+	}
+}
+
+func TestNoCursorNoKey(t *testing.T) {
+	if data := mustEncode(t, genesis()); bytes.Contains(data, []byte(`"cursor"`)) {
+		t.Errorf("batch without cursor encodes a cursor key: %s", data)
 	}
 }
 

@@ -2,6 +2,7 @@ package seal
 
 import (
 	"bytes"
+	"crypto/sha256"
 	"fmt"
 	"time"
 	"unicode/utf8"
@@ -86,6 +87,28 @@ func validate(b Batch) error {
 			}
 		}
 	}
+	return validateCursor(b.Cursor)
+}
+
+func validateCursor(cursor map[string][]Segment) error {
+	for src, segs := range cursor {
+		switch {
+		case !utf8.ValidString(src):
+			return fmt.Errorf("cursor source %q: %w", src, ErrInvalidUTF8)
+		case src == "":
+			return fmt.Errorf("%w: empty source name", ErrBadCursor)
+		case len(segs) == 0:
+			return fmt.Errorf("%w: source %q has no segments", ErrBadCursor, src)
+		}
+		for i, sg := range segs {
+			if sg.From < 0 || sg.To < sg.From {
+				return fmt.Errorf("%w: source %q segment %d: range %d..%d", ErrBadCursor, src, i, sg.From, sg.To)
+			}
+			if n := len(sg.File.Fingerprint); n != 0 && n != sha256.Size {
+				return fmt.Errorf("%w: source %q segment %d: fingerprint is %d bytes", ErrBadCursor, src, i, n)
+			}
+		}
+	}
 	return nil
 }
 
@@ -109,6 +132,17 @@ func encode(b Batch, withSig bool) ([]byte, error) {
 				qp.ListEntry(la, qp.Map(-1, func(ma datamodel.MapAssembler) { assembleEvent(ma, e) }))
 			}
 		}))
+		if len(b.Cursor) > 0 {
+			qp.MapEntry(ma, "cursor", qp.Map(int64(len(b.Cursor)), func(ma datamodel.MapAssembler) {
+				for src, segs := range b.Cursor {
+					qp.MapEntry(ma, src, qp.List(int64(len(segs)), func(la datamodel.ListAssembler) {
+						for _, sg := range segs {
+							qp.ListEntry(la, qp.Map(-1, func(ma datamodel.MapAssembler) { assembleSegment(ma, sg) }))
+						}
+					}))
+				}
+			}))
+		}
 		if withSig && len(b.Sig) > 0 {
 			qp.MapEntry(ma, "sig", qp.Bytes(b.Sig))
 		}
@@ -121,6 +155,20 @@ func encode(b Batch, withSig bool) ([]byte, error) {
 		return nil, fmt.Errorf("encode batch %d: %w", b.Seq, err)
 	}
 	return buf.Bytes(), nil
+}
+
+// IPLD integers are signed 64-bit. dev and ino are bit-cast, not range-checked, so every uint64
+// round-trips exactly (overlayfs with xino may set the top bits of inode numbers).
+func assembleSegment(ma datamodel.MapAssembler, sg Segment) {
+	qp.MapEntry(ma, "file", qp.Map(-1, func(ma datamodel.MapAssembler) {
+		qp.MapEntry(ma, "dev", qp.Int(int64(sg.File.Dev)))
+		qp.MapEntry(ma, "ino", qp.Int(int64(sg.File.Ino)))
+		if len(sg.File.Fingerprint) > 0 {
+			qp.MapEntry(ma, "fingerprint", qp.Bytes(sg.File.Fingerprint))
+		}
+	}))
+	qp.MapEntry(ma, "from", qp.Int(sg.From))
+	qp.MapEntry(ma, "to", qp.Int(sg.To))
 }
 
 func assembleEvent(ma datamodel.MapAssembler, e event.Event) {
@@ -187,6 +235,8 @@ func setBatchField(b *Batch, key string, v datamodel.Node) error {
 		b.TSEnd, err = asTime(v)
 	case "events":
 		b.Events, err = asEvents(v)
+	case "cursor":
+		b.Cursor, err = asCursor(v)
 	case "sig":
 		b.Sig, err = v.AsBytes()
 	default:
@@ -297,4 +347,103 @@ func asFields(v datamodel.Node) (map[string]string, error) {
 		}
 	}
 	return fields, nil
+}
+
+func asCursor(v datamodel.Node) (map[string][]Segment, error) {
+	if v.Kind() != datamodel.Kind_Map {
+		return nil, fmt.Errorf("cursor is %s, not map", v.Kind())
+	}
+	cursor := make(map[string][]Segment, v.Length())
+	for it := v.MapIterator(); !it.Done(); {
+		k, sv, err := it.Next()
+		if err != nil {
+			return nil, err
+		}
+		src, err := k.AsString()
+		if err != nil {
+			return nil, err
+		}
+		if sv.Kind() != datamodel.Kind_List {
+			return nil, fmt.Errorf("cursor %q is %s, not list", src, sv.Kind())
+		}
+		segs := make([]Segment, 0, sv.Length())
+		for lit := sv.ListIterator(); !lit.Done(); {
+			i, segNode, err := lit.Next()
+			if err != nil {
+				return nil, err
+			}
+			sg, err := asSegment(segNode)
+			if err != nil {
+				return nil, fmt.Errorf("cursor %q segment %d: %w", src, i, err)
+			}
+			segs = append(segs, sg)
+		}
+		cursor[src] = segs
+	}
+	return cursor, nil
+}
+
+func asSegment(n datamodel.Node) (Segment, error) {
+	if n.Kind() != datamodel.Kind_Map {
+		return Segment{}, fmt.Errorf("segment is %s, not map", n.Kind())
+	}
+	var sg Segment
+	for it := n.MapIterator(); !it.Done(); {
+		k, v, err := it.Next()
+		if err != nil {
+			return Segment{}, err
+		}
+		key, err := k.AsString()
+		if err != nil {
+			return Segment{}, err
+		}
+		switch key {
+		case "file":
+			sg.File, err = asFileID(v)
+		case "from":
+			sg.From, err = v.AsInt()
+		case "to":
+			sg.To, err = v.AsInt()
+		default:
+			err = fmt.Errorf("unknown field")
+		}
+		if err != nil {
+			return Segment{}, fmt.Errorf("%s: %w", key, err)
+		}
+	}
+	return sg, nil
+}
+
+func asFileID(n datamodel.Node) (FileID, error) {
+	if n.Kind() != datamodel.Kind_Map {
+		return FileID{}, fmt.Errorf("file is %s, not map", n.Kind())
+	}
+	var f FileID
+	for it := n.MapIterator(); !it.Done(); {
+		k, v, err := it.Next()
+		if err != nil {
+			return FileID{}, err
+		}
+		key, err := k.AsString()
+		if err != nil {
+			return FileID{}, err
+		}
+		var i int64
+		switch key {
+		case "dev":
+			i, err = v.AsInt()
+			f.Dev = uint64(i)
+		case "ino":
+			i, err = v.AsInt()
+			f.Ino = uint64(i)
+		case "fingerprint":
+			f.Fingerprint, err = v.AsBytes()
+		default:
+			err = fmt.Errorf("unknown field")
+		}
+		if err != nil {
+			return FileID{}, fmt.Errorf("%s: %w", key, err)
+		}
+	}
+	return f, nil
 }
