@@ -87,7 +87,22 @@ func validate(b Batch) error {
 			}
 		}
 	}
+	if err := validateClock(b.Clock); err != nil {
+		return err
+	}
 	return validateCursor(b.Cursor)
+}
+
+func validateClock(c Clock) error {
+	switch {
+	case !utf8.ValidString(c.Boot):
+		return fmt.Errorf("clock boot: %w", ErrInvalidUTF8)
+	case c.Boot == "" && (c.BootStart != 0 || c.BootEnd != 0):
+		return fmt.Errorf("%w: boot clock values without a boot id", ErrBadClock)
+	case c.BootStart < 0 || c.BootEnd < c.BootStart:
+		return fmt.Errorf("%w: boot clock range %d..%d", ErrBadClock, c.BootStart, c.BootEnd)
+	}
+	return nil
 }
 
 func validateCursor(cursor map[string][]Segment) error {
@@ -141,6 +156,13 @@ func encode(b Batch, withSig bool) ([]byte, error) {
 						}
 					}))
 				}
+			}))
+		}
+		if b.Clock.Boot != "" {
+			qp.MapEntry(ma, "clock", qp.Map(3, func(ma datamodel.MapAssembler) {
+				qp.MapEntry(ma, "boot", qp.String(b.Clock.Boot))
+				qp.MapEntry(ma, "boot_start", qp.Int(b.Clock.BootStart))
+				qp.MapEntry(ma, "boot_end", qp.Int(b.Clock.BootEnd))
 			}))
 		}
 		if withSig && len(b.Sig) > 0 {
@@ -237,6 +259,8 @@ func setBatchField(b *Batch, key string, v datamodel.Node) error {
 		b.Events, err = asEvents(v)
 	case "cursor":
 		b.Cursor, err = asCursor(v)
+	case "clock":
+		b.Clock, err = asClock(v)
 	case "sig":
 		b.Sig, err = v.AsBytes()
 	default:
@@ -446,4 +470,35 @@ func asFileID(n datamodel.Node) (FileID, error) {
 		}
 	}
 	return f, nil
+}
+
+func asClock(n datamodel.Node) (Clock, error) {
+	if n.Kind() != datamodel.Kind_Map {
+		return Clock{}, fmt.Errorf("clock is %s, not map", n.Kind())
+	}
+	var c Clock
+	for it := n.MapIterator(); !it.Done(); {
+		k, v, err := it.Next()
+		if err != nil {
+			return Clock{}, err
+		}
+		key, err := k.AsString()
+		if err != nil {
+			return Clock{}, err
+		}
+		switch key {
+		case "boot":
+			c.Boot, err = v.AsString()
+		case "boot_start":
+			c.BootStart, err = v.AsInt()
+		case "boot_end":
+			c.BootEnd, err = v.AsInt()
+		default:
+			err = fmt.Errorf("unknown field")
+		}
+		if err != nil {
+			return Clock{}, fmt.Errorf("%s: %w", key, err)
+		}
+	}
+	return c, nil
 }

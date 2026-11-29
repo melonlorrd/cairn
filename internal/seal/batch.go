@@ -20,7 +20,16 @@ type Batch struct {
 	TSEnd   time.Time
 	Events  []event.Event
 	Cursor  map[string][]Segment // keyed by source name
+	Clock   Clock
 	Sig     []byte
+}
+
+// Clock is the Linux boot clock at the window's start and end. Unlike TSStart/TSEnd it can't be
+// set, so it exposes wall-clock jumps and restarts. Boot is empty where there is no boot clock.
+type Clock struct {
+	Boot      string // /proc/sys/kernel/random/boot_id
+	BootStart int64  // CLOCK_BOOTTIME nanoseconds
+	BootEnd   int64
 }
 
 type Segment struct {
@@ -43,6 +52,7 @@ var (
 	ErrInvalidUTF8     = errors.New("string is not valid UTF-8")
 	ErrZeroTime        = errors.New("zero timestamp")
 	ErrBadCursor       = errors.New("invalid cursor")
+	ErrBadClock        = errors.New("invalid clock")
 	ErrNonCanonical    = errors.New("non-canonical encoding")
 	ErrMalformed       = errors.New("malformed batch")
 )

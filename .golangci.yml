@@ -24,6 +24,8 @@ linters:
               desc: core is pure; move network code to a *_shell.go file
             - pkg: syscall
               desc: core is pure; move syscalls to a *_shell.go file
+            - pkg: golang.org/x/sys
+              desc: core is pure; move syscalls (clocks, stat) to a *_shell.go file
             - pkg: log
               desc: core returns values; log in a *_shell.go file
             - pkg: math/rand

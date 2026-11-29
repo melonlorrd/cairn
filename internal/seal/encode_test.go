@@ -66,7 +66,8 @@ func goldenBatch(t *testing.T) Batch {
 				{File: FileID{Dev: 64769, Ino: 1402}, From: 0, To: 0},
 			},
 		},
-		Sig: sig,
+		Clock: Clock{Boot: "c7a1e2b4-9d3f-4f1a-8b2e-5a6c7d8e9f01", BootStart: 812345678901, BootEnd: 822345678901},
+		Sig:   sig,
 	}
 }
 
@@ -165,6 +166,11 @@ func TestRoundTrip(t *testing.T) {
 			b.Cursor = map[string][]Segment{"auth": {{File: FileID{Dev: 1, Ino: 2, Fingerprint: fingerprint("x\n")}, From: 500, To: 500}}}
 			return b
 		}()},
+		{name: "clock without cursor", batch: func() Batch {
+			b := genesis()
+			b.Clock = Clock{Boot: "boot-a", BootStart: 0, BootEnd: 10_000_000_000}
+			return b
+		}()},
 		{name: "inode and dev at or above 2^63", batch: func() Batch {
 			b := genesis()
 			b.Cursor = map[string][]Segment{"auth": {
@@ -216,6 +222,8 @@ func TestDecodeRejects(t *testing.T) {
 		{name: "unknown key in file", input: strings.Replace(withCursor, `"dev":64769`, `"dev":64769,"extra":1`, 1), want: ErrMalformed},
 		{name: "from as string", input: strings.Replace(withCursor, `"from":81920`, `"from":"81920"`, 1), want: ErrMalformed},
 		{name: "empty segment list", input: strings.Replace(withCursor, `"cursor":{"auth":[`, `"cursor":{"auth":[],"syslog":[`, 1), want: ErrBadCursor},
+		{name: "unknown key in clock", input: strings.Replace(withCursor, `"boot_end":822345678901`, `"boot_end":822345678901,"extra":1`, 1), want: ErrMalformed},
+		{name: "boot_start as string", input: strings.Replace(withCursor, `"boot_start":812345678901`, `"boot_start":"812345678901"`, 1), want: ErrMalformed},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -253,6 +261,10 @@ func TestEncodeRejects(t *testing.T) {
 		{name: "cursor empty source name", mutate: func(b *Batch) { b.Cursor[""] = b.Cursor["auth"] }, want: ErrBadCursor},
 		{name: "cursor invalid utf8 source name", mutate: func(b *Batch) { b.Cursor["a\xff"] = b.Cursor["auth"] }, want: ErrInvalidUTF8},
 		{name: "cursor empty segment list", mutate: func(b *Batch) { b.Cursor["syslog"] = []Segment{} }, want: ErrBadCursor},
+		{name: "clock end before start", mutate: func(b *Batch) { b.Clock.BootEnd = b.Clock.BootStart - 1 }, want: ErrBadClock},
+		{name: "clock negative start", mutate: func(b *Batch) { b.Clock.BootStart = -1 }, want: ErrBadClock},
+		{name: "clock numbers without boot id", mutate: func(b *Batch) { b.Clock.Boot = "" }, want: ErrBadClock},
+		{name: "clock invalid utf8 boot id", mutate: func(b *Batch) { b.Clock.Boot = "boot\xff" }, want: ErrInvalidUTF8},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -271,6 +283,12 @@ func TestEncodeRejects(t *testing.T) {
 func TestNoCursorNoKey(t *testing.T) {
 	if data := mustEncode(t, genesis()); bytes.Contains(data, []byte(`"cursor"`)) {
 		t.Errorf("batch without cursor encodes a cursor key: %s", data)
+	}
+}
+
+func TestNoClockNoKey(t *testing.T) {
+	if data := mustEncode(t, genesis()); bytes.Contains(data, []byte(`"clock"`)) {
+		t.Errorf("batch without clock encodes a clock key: %s", data)
 	}
 }
 

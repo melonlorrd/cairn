@@ -9,6 +9,27 @@ Newest first. One entry per design decision or non-trivial fix.
 - **Why / what forced it:**
 -->
 
+## 2026-11-29: Batches carry a clock root can't set
+- **Decided:** Every batch records the Linux `boot_id` and `CLOCK_BOOTTIME` (nanoseconds since boot, counts through suspend, not settable) at the window's start and end, next to the wall-clock `ts_start`/`ts_end`. Absent on non-Linux. Information only, like the wall clock: verify doesn't check it. `golang.org/x/sys/unix` becomes a direct dependency, read only from a shell file.
+- **Alternatives:** Wall clock only. An explicit "restarted" flag on the first batch after a start (shows restarts but not wall-clock jumps within a run).
+- **Why / what forced it:** An attacker who kills the agent, acts, sets the wall clock back and restarts can make the downtime vanish from the chain's timeline. The sealed lines aren't lost (the cursor resumes), but the gap is. With a boot-time clock, a process restart shows as a jump between batches, a reboot as a new `boot_id`, and a wall-clock jump as wall time and boot time moving by different amounts.
+- **Limit:** root can replace the agent binary and fake these fields too. And bytes past the cursor can be edited while the agent is down; truncation and file replacement are detected via the cursor, quiet edits of not-yet-sealed lines aren't. Only a running agent and peers (M3) close that window.
+
+## 2026-11-29: Batcher sizing, huge events, every line sealed, windows
+- **Decided:**
+  - **Size:** each event is encoded once on arrival and the batch size is a running sum (fixed part + cursor + event sizes + separators); the real `Encode` at seal time is the final check, and an event that doesn't fit moves to the next batch.
+  - **Limits:** 512 KiB cap (configurable, hard ceiling 1 MiB, kubo's default block limit); per-event `raw` limit 16 KiB, at most a quarter of the cap.
+  - **Huge events:** `raw` over the per-event limit keeps its first and last 8 KiB around a marker; the full line's length and sha2-256 go in `fields` (`cairn.raw_len`, `cairn.raw_sha256`).
+  - **Every line read is sealed;** unrecognised lines get `action: "unparsed"`.
+  - **Windows:** a window opens with the first line after the last seal and closes after 10s or at the cap. An idle batch after 60s spans the previous `ts_end` to now. After a restart, windows start at the restart time, never claiming the downtime. `ts_end = max(now, ts_start)`.
+- **Alternatives:**
+  - Re-encoding the whole batch per event: quadratic work, a CPU-amplification target during a flood.
+  - Keeping only the head of an oversized line: padding first hides the payload.
+  - Dropping oversized events: less information.
+  - Oversized batches: unfetchable by holders, so an attacker could make their own activity unreplicable.
+  - Sealing only recognised events: an unrecognised exploit probe would be covered by the cursor but missing from the chain, and new rules couldn't be run over history.
+- **Why / what forced it:** Every batch must stay fetchable and the sealer must keep up under flood. Sealing every line makes the chain the full record for its byte ranges, which is what `cairn reindex` and future rules need.
+
 ## 2026-11-29: Collector cursors are sealed in every batch
 - **Decided:** Each batch carries `cursor`: per source name, a list of segments `{file, from, to}` giving the exact byte range of each file the batch covers. A file is identified by device, inode and the sha2-256 of its first line. A rotation inside one window gives two segments; an empty batch has `from == to`. Offsets always end on a line boundary. On restart the sealer resumes from the head batch's cursor; the only local state is a head file (head CID and `seq`). Checking that cursors join up across batches is deferred to M2 or later; the data is sealed from the first batch.
 - **Alternatives:**

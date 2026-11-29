@@ -84,6 +84,7 @@ Batch format (DAG-JSON). The codec sorts map keys by their UTF-8 bytes and strip
 
 ```json
 {
+  "clock": { "boot": "c7a1e2b4-…", "boot_end": 822345678901, "boot_start": 812345678901 },
   "cursor": { "auth": [
     { "file": { "dev": 64769, "fingerprint": { "/": { "bytes": "…" } }, "ino": 1311 }, "from": 81920, "to": 84211 },
     { "file": { "dev": 64769, "ino": 1402 }, "from": 0, "to": 0 }
@@ -112,6 +113,7 @@ Batch format (DAG-JSON). The codec sorts map keys by their UTF-8 bytes and strip
 - **The node key** is created only by an explicit `cairn init`; the daemon refuses to start without it, so a deleted key fails loudly instead of silently starting a new identity and genesis.
 - **Events:** fixed core fields (`ts`, `host`, `source`, `action`, `raw`); source-specific values go in `fields` (string → string).
 - **`cursor`:** for each source name, the byte ranges of each log file this batch covers: `{file, from, to}`, with `0 ≤ from ≤ to`, always ending on a line boundary. A rotation inside one window gives two segments (the example: the end of the old file, then the new one); an empty "still alive" batch has `from == to`. On restart the sealer resumes from the head batch's cursor.
+- **`clock`:** the Linux `boot_id` and `CLOCK_BOOTTIME` nanoseconds at the window's start and end, read at the same moments as `ts_start`/`ts_end`. Root can't set the boot clock, so a restart shows as a jump between batches, a reboot as a new `boot`, and a wall-clock change as wall and boot time moving by different amounts. Omitted where there is no boot clock (non-Linux). Information only; verify doesn't check it.
 - **File identity:** `dev` and `ino` plus `fingerprint`, the sha2-256 of the file's first line (omitted until the file has one). The fingerprint catches inode reuse and copytruncate. `dev` and `ino` are Go `uint64` bit-cast into IPLD's signed integers, so values at or above 2^63 appear negative in the JSON but round-trip exactly.
 - **Empty values are omitted** (empty strings, empty `fields`, empty `sig`). `prev` is always present: `null` only for genesis.
 - **Timestamps** are UTC RFC 3339 with exactly 9 fractional digits, and never the zero time: `seal.Encode()` rejects an unset `ts`, `ts_start` or `ts_end`. A collector that can't parse a line's time uses its receive time; the original text stays in `raw`.
