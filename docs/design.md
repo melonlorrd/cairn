@@ -64,7 +64,9 @@ internal/seal/
   testdata/               golden batch bytes, CID and signature; checked against kubo by checks.interop
 internal/verify/
   sig.go           core   CheckSig(batch, expected node ID)
+  chain.go         core   Start, Step (one block per call), Summary, Checkpoint
   sig_test.go             every way a signature or identity can be wrong
+  chain_test.go           in-memory chains, one per tamper case, driven through Step
 flake.nix                 dev shell, build, checks (test -race, lint, interop)
 .golangci.yml             standard linters + errorlint, gofmt, FCIS rules (depguard, forbidigo)
 docs/                     design.md (this file), log.md (decisions)
@@ -124,6 +126,12 @@ Batch format (DAG-JSON). The codec sorts map keys by their UTF-8 bytes and strip
 `cairn verify` walks head → genesis and fails on: CID mismatch (edit), non-canonical bytes (re-encoding the decoded batch with `seal.Encode()` must reproduce the stored bytes exactly), broken/missing `prev` (delete), `seq` gap or regression, bad signature, a `node_id` other than the expected node's (forged chain), local head differing from peer-reported heads (rewrite).
 
 Verify is always given the **expected node ID** (from config, the allowlist or peers' recorded heads) and checks every batch against it (`verify.CheckSig`).
+
+- **Two CIDs per batch.** The *block CID* is the hash of the stored bytes (with `sig`); `prev`, the head and checkpoints are always block CIDs, so IPFS can follow `prev` as a normal link. The *content CID* (without `sig`) exists only as the signing payload.
+- **Never trust the store.** `verify.Step` re-hashes every block with seal's fixed prefix (CIDv1, dag-json, sha2-256) and compares it with the CID it asked for. Kubo doesn't re-hash local blocks by default, so without this an in-place edit re-signed with the real key would pass. A CID made with any other hash function or codec is a mismatch.
+- **Checkpoints** (`cairn verify --expect seq=N,cid=…`) anchor the walk: the batch at `seq` N must have that CID, and a head below N means the chain was truncated. In M3, peer-reported heads become checkpoints.
+- **Stop at the first failure**, reporting the block CID and the reason: everything past a broken link is unverified. On success, report head, head `seq`, genesis, batch count and `node_id`.
+- **Core/shell:** `verify.Step` checks one block (pure); the shell loop fetches the next block and calls it again until genesis.
 
 **What a single node can and can't prove.** Verify proves that nothing changed after a batch was sealed, and that the chain was signed by the expected node. It can't catch root on the box reading the node key and re-signing a rewritten history: the `node_id` matches and every signature is valid. Only heads held off-box (M3) catch that, as a conflict with a head peers already recorded.
 

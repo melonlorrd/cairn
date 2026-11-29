@@ -9,6 +9,24 @@ Newest first. One entry per design decision or non-trivial fix.
 - **Why / what forced it:**
 -->
 
+## 2026-11-29: How verify walks the chain
+- **Decided:**
+  - **A step function in the core, a loop in the shell:** `verify.Step(state, cid, bytes)` checks one block and returns the next CID. The shell fetches the next block and calls it again until genesis.
+  - **`prev`, head and checkpoints are block CIDs** (the hash of the stored bytes with `sig`). The content CID (without `sig`) is only the signing payload.
+  - **Every block is re-hashed in the core** with seal's fixed prefix and compared to the requested CID; the store is never trusted.
+  - **Optional checkpoints** (`--expect seq=N,cid=…`): the batch at that `seq` must match, and a head below it means truncation.
+  - **Stop at the first failure.** Resolves the open question from "Functional core, imperative shell".
+- **Alternatives:**
+  - The shell hands the core a map of all blocks: the shell would have to decode `prev` to know what to fetch, which moves verification logic into the shell.
+  - The core takes a `fetch` function: the inject-the-I/O style rejected earlier.
+  - `prev` as a content CID: IPFS couldn't follow it, so we'd need a separate index.
+  - Trust kubo's hash checks (`Datastore.HashOnRead`): off by default, and it's a config setting on the box the attacker controls.
+  - Re-hash with the requested CID's own hash function: an outside head or checkpoint could name a weak or identity hash.
+  - Collect every error: errors after the first broken link come from unverified data.
+- **Why / what forced it:**
+  - A hash chain only catches deleting the *newest* batches if the head is anchored from outside; checkpoints give M1 that anchor and become peer heads in M3.
+  - Re-hashing is the only check that catches root editing a block in place and re-signing it with the real key: decode, signature and `seq` all still pass.
+
 ## 2026-11-29: Batch signing identity
 - **Decided:**
   - **Expected identity:** verify takes the key from the ed25519 peer ID in `node_id` and *also* requires `node_id` to equal an expected node ID passed in by the caller (`verify.CheckSig(batch, expected)`). `seal.Sign()` sets `node_id` from the signing key.

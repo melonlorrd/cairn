@@ -25,8 +25,8 @@ func Encode(b Batch) ([]byte, error) { return encode(b, true) }
 
 func EncodeUnsigned(b Batch) ([]byte, error) { return encode(b, false) }
 
-func CID(unsigned []byte) (cid.Cid, error) {
-	c, err := cidPrefix.Sum(unsigned)
+func CID(data []byte) (cid.Cid, error) {
+	c, err := cidPrefix.Sum(data)
 	if err != nil {
 		return cid.Undef, fmt.Errorf("compute cid: %w", err)
 	}
