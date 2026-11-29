@@ -9,6 +9,16 @@ Newest first. One entry per design decision or non-trivial fix.
 - **Why / what forced it:**
 -->
 
+## 2026-11-29: M2 notifier is a generic templated webhook, not Slack
+- **Decided:** M2 ships one configurable webhook notifier (URL, method, headers, a Go template for the body) instead of a Slack integration. It's tested against a local webhook server.
+- **Alternatives:** Built-in Slack (and later Discord) notifiers: one integration per service, each with its own payload format and test setup.
+- **Why / what forced it:** Any service, including a local test server, can be targeted by configuration alone, and testing needs no outside account.
+- **Open for M2:**
+  - Template package: `text/template` (stdlib) rather than `html/template`, which escapes for HTML and corrupts JSON bodies.
+  - Escaping: alert fields carry attacker-controlled text (an SSH username), so values placed into a JSON body must go through a JSON-encoding template function, or a crafted username can inject fields or break the payload.
+  - Secrets in URLs and headers (tokens): kept out of logs and of anything sealed or gossiped.
+  - Delivery: timeout, retries with backoff, and what happens when a webhook stays down (the alert is still sealed and gossiped; delivery failure is logged, not fatal).
+
 ## 2026-11-29: How verify walks the chain
 - **Decided:**
   - **A step function in the core, a loop in the shell:** `verify.Step(state, cid, bytes)` checks one block and returns the next CID. The shell fetches the next block and calls it again until genesis.

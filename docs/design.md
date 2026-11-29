@@ -23,7 +23,7 @@ flowchart TD
     S --> P{{libp2p pubsub}}
     D --> R[Responder<br/>evidence + actions]
     R --> I
-    R --> N[Notifiers<br/>Slack / Discord]
+    R --> N[Notifiers<br/>generic webhooks]
     R --> P
 ```
 
@@ -65,8 +65,10 @@ internal/seal/
 internal/verify/
   sig.go           core   CheckSig(batch, expected node ID)
   chain.go         core   Start, Step (one block per call), Summary, Checkpoint
+  walk_shell.go    shell  Walk: fetch the next block, call Step, repeat; ErrMissingBlock vs ErrStore; ctx
   sig_test.go             every way a signature or identity can be wrong
   chain_test.go           in-memory chains, one per tamper case, driven through Step
+  walk_shell_test.go      Walk with a fake store: holes, outages, cancellation
 flake.nix                 dev shell, build, checks (test -race, lint, interop)
 .golangci.yml             standard linters + errorlint, gofmt, FCIS rules (depguard, forbidigo)
 docs/                     design.md (this file), log.md (decisions)
@@ -143,7 +145,7 @@ sequenceDiagram
     participant Det as Detector
     participant Res as Responder
     participant IPFS as IPFS
-    participant Out as Slack / pubsub
+    participant Out as Webhooks / pubsub
     Col->>Det: event.Event
     Det->>Det: evaluate rules (sliding window)
     Det->>Res: Alert{rule, events}
@@ -180,6 +182,10 @@ evidence: [auth_tail, ps, ss]
 actions:
   - block_ip: { field: src_ip, ttl: 1h }   # optional, off by default
 ```
+
+### Notifiers (M2)
+
+One generic webhook type instead of per-service integrations (Slack, Discord, …). Each configured webhook has a URL, a method, headers and a Go template for the body, so it can target any service, or a local test server. Details (template package, escaping, secrets, retries) are decided when M2 starts; see `docs/log.md`.
 
 ## Mesh
 
@@ -220,7 +226,7 @@ Open for M3: the fetch timeout, how operators clear a freeze, and length-prefixi
 ## Roadmap
 
 - [ ] **M1** Single node: collector (auth.log), sealer, IPFS store, `verify`
-- [ ] **M2** Rules engine, evidence bundles, Slack webhook
+- [ ] **M2** Rules engine, evidence bundles, generic templated webhook notifier
 - [ ] **M3** Pubsub mesh: heartbeats, head sharing, evidence pinning, batch retention on k holders
 - [ ] **M4** Web UI: timeline, verify button, evidence browser
 - [ ] **M5** Responder actions with audit trail

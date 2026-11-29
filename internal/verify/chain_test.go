@@ -146,7 +146,6 @@ func TestWalkAcceptsValidChain(t *testing.T) {
 func TestWalkRejects(t *testing.T) {
 	keyA, idA := testKey(t, 1)
 	keyB, _ := testKey(t, 2)
-	linear := []int64{0, 1, 2, 3, 4}
 
 	tests := []struct {
 		name  string
