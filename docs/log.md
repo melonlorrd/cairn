@@ -9,6 +9,36 @@ Newest first. One entry per design decision or non-trivial fix.
 - **Why / what forced it:**
 -->
 
+## 2026-11-29: Batcher timing and commit order
+- **Decided:**
+  - Windows and the idle timer are measured on the monotonic clock; the wall clock only labels batches.
+  - The batcher hands out one unsigned batch at a time (`seq` and `prev` filled) and waits for `Commit(blockCID)` before sealing again; `Add`/`Tick` in between fail with `ErrUncommitted`.
+  - The batcher updates itself in place (pointer methods) instead of returning a new value per call. It stays a pure core: no I/O or clock, same inputs give the same outputs, and a rejected line changes nothing.
+- **Alternatives:**
+  - Wall-clock windows: an NTP step back keeps a window open for as long as the step; a step forward closes every window at once.
+  - Preparing batch N+1 before N is committed: impossible, because `prev` is N's block CID, which exists only after signing.
+  - Value methods returning a copy: copying the pending events and cursor on every line is quadratic work under flood, the problem the running size sum avoids.
+  - Moving the last event to the next batch when the final size check fails: the estimate is an upper bound (exact header, fixed margins for signing and clock digits), so that path can only be reached by a bug, and it fails with `ErrBatchTooLarge` instead.
+- **Why / what forced it:** Clock jumps must not change batching, and the chain must have exactly one `prev` per `seq`.
+
+## 2026-11-29: Event field limits and priorities
+- **Decided:**
+  - Each event has at most 32 `fields`; each value at most 4 KiB; all values together at most 8 KiB. All configurable.
+  - When over budget, the budget goes by priority tier (critical, then normal, then low), from a per-source field schema in the batcher config that each parser declares. Fields not in the schema are normal.
+  - Within a tier the budget is shared fairly (water-filling): short values are never cut, the longest shrink to the same length. Once a tier has to be cut, later tiers get only the marker. No guaranteed minimum for critical fields.
+  - Cut values keep head and tail around an elision marker.
+  - `cairn.*` field names are reserved; events that already carry them are rejected.
+  - Config validation requires the worst-case event (every byte encoding as 6, a control byte becoming `\u0001`) plus 16 KiB headroom to fit the batch cap; an event that still doesn't fit (only possible if a parser breaks the 64-byte name or 256-byte host/source/action assumption) fails with `ErrEventTooLarge`.
+  - Events are validated (UTF-8, non-zero time) on arrival, so one bad event can't poison a pending batch.
+  - Parser guideline: fields an attacker fully controls and that carry little meaning (user agent, free-form text) are low.
+- **Alternatives:**
+  - 256 bytes per value: cuts sudo commands, paths and Kubernetes URIs, the values M2 rules match on.
+  - 1 KiB per value without a total budget: simpler, but a larger worst case and long single values still cut.
+  - Fair sharing alone (P2) with tiers added later: the sharing rule isn't part of the format, so it could be added without a `v` bump.
+  - Alphabetical cutting: arbitrary priority.
+  - "A quarter of the cap" as the raw limit: wrong, because escaping can grow a string 6×.
+- **Why / what forced it:** Product view: a SIEM should keep the fields analysts and rules care about by design, not because the budget happened to suffice, and an attacker chooses when the budget is tight. Truncation never loses evidence outright: `raw` keeps the full line (or its head, tail and hash).
+
 ## 2026-11-29: Batches carry a clock root can't set
 - **Decided:** Every batch records the Linux `boot_id` and `CLOCK_BOOTTIME` (nanoseconds since boot, counts through suspend, not settable) at the window's start and end, next to the wall-clock `ts_start`/`ts_end`. Absent on non-Linux. Information only, like the wall clock: verify doesn't check it. `golang.org/x/sys/unix` becomes a direct dependency, read only from a shell file.
 - **Alternatives:** Wall clock only. An explicit "restarted" flag on the first batch after a start (shows restarts but not wall-clock jumps within a run).
@@ -18,7 +48,7 @@ Newest first. One entry per design decision or non-trivial fix.
 ## 2026-11-29: Batcher sizing, huge events, every line sealed, windows
 - **Decided:**
   - **Size:** each event is encoded once on arrival and the batch size is a running sum (fixed part + cursor + event sizes + separators); the real `Encode` at seal time is the final check, and an event that doesn't fit moves to the next batch.
-  - **Limits:** 512 KiB cap (configurable, hard ceiling 1 MiB, kubo's default block limit); per-event `raw` limit 16 KiB, at most a quarter of the cap.
+  - **Limits:** 512 KiB cap (configurable, hard ceiling 1 MiB, kubo's default block limit); per-event `raw` limit 16 KiB. (Corrected in "Event field limits and priorities": the bound is a 6× worst case, not a quarter of the cap.)
   - **Huge events:** `raw` over the per-event limit keeps its first and last 8 KiB around a marker; the full line's length and sha2-256 go in `fields` (`cairn.raw_len`, `cairn.raw_sha256`).
   - **Every line read is sealed;** unrecognised lines get `action: "unparsed"`.
   - **Windows:** a window opens with the first line after the last seal and closes after 10s or at the cap. An idle batch after 60s spans the previous `ts_end` to now. After a restart, windows start at the restart time, never claiming the downtime. `ts_end = max(now, ts_start)`.

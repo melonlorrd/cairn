@@ -59,8 +59,12 @@ internal/seal/
   batch.go         core   Batch type, Version, sentinel errors
   encode.go        core   Encode, EncodeUnsigned, Decode, CID (canonical DAG-JSON)
   sign.go          core   SigningPayload, Sign (ed25519 is deterministic, so signing is pure)
+  limits.go        core   Config and Validate; per-event limits, elision, tiered field budget, event size
+  batcher.go       core   Batcher: when to seal and what goes in each batch (windows, size cap, idle, cursor)
   encode_test.go          table-driven tests over plain values
   sign_test.go            signing tests against a fixed-seed test key
+  limits_test.go          config bounds, elision, field budget and priorities, worst case
+  batcher_test.go         windows, size cap, commit order, cursor, idle, restart, clock jumps
   testdata/               golden batch bytes, CID and signature; checked against kubo by checks.interop
 internal/verify/
   sig.go           core   CheckSig(batch, expected node ID)
@@ -111,7 +115,13 @@ Batch format (DAG-JSON). The codec sorts map keys by their UTF-8 bytes and strip
 - **`sig`:** ed25519 with the node's libp2p key over `"cairn-batch-v1:" ‖ cid.Bytes()`. The prefix keeps batch signatures distinct from libp2p pubsub signatures made with the same key.
 - **`node_id`** is the ed25519 libp2p peer ID of the signing key; `seal.Sign()` sets it from the key, so the two can't disagree. Only ed25519 is accepted: its peer ID embeds the public key, so verify needs no key lookup. One key per chain; there is no rotation in v1. A new key means a new chain (see `docs/log.md`).
 - **The node key** is created only by an explicit `cairn init`; the daemon refuses to start without it, so a deleted key fails loudly instead of silently starting a new identity and genesis.
-- **Events:** fixed core fields (`ts`, `host`, `source`, `action`, `raw`); source-specific values go in `fields` (string → string).
+- **Events:** fixed core fields (`ts`, `host`, `source`, `action`, `raw`); source-specific values go in `fields` (string → string). Every line the collector reads is sealed; lines no parser recognises get `action: "unparsed"`.
+- **Event limits** (configurable; validation requires the worst case to fit the batch cap):
+  - `raw` over 16 KiB keeps its first and last 8 KiB around `…[cairn: N bytes elided]…`, plus `cairn.raw_len` and `cairn.raw_sha256` of the full line in `fields`.
+  - At most 32 `fields`, each value at most 4 KiB, all values together at most 8 KiB.
+  - Over budget, values are cut by priority tier (critical, normal, low) from a per-source schema each parser declares; fields not in the schema are normal. Within a tier, short values are never cut and the longest shrink equally. A tier the budget doesn't reach keeps only the marker.
+  - `cairn.*` field names are reserved for the sealer.
+  - **Parser guideline:** mark fields an attacker fully controls and that carry little meaning (user agent, free-form text) as low, so they can't squeeze out the fields rules and analysts need.
 - **`cursor`:** for each source name, the byte ranges of each log file this batch covers: `{file, from, to}`, with `0 ≤ from ≤ to`, always ending on a line boundary. A rotation inside one window gives two segments (the example: the end of the old file, then the new one); an empty "still alive" batch has `from == to`. On restart the sealer resumes from the head batch's cursor.
 - **`clock`:** the Linux `boot_id` and `CLOCK_BOOTTIME` nanoseconds at the window's start and end, read at the same moments as `ts_start`/`ts_end`. Root can't set the boot clock, so a restart shows as a jump between batches, a reboot as a new `boot`, and a wall-clock change as wall and boot time moving by different amounts. Omitted where there is no boot clock (non-Linux). Information only; verify doesn't check it.
 - **File identity:** `dev` and `ino` plus `fingerprint`, the sha2-256 of the file's first line (omitted until the file has one). The fingerprint catches inode reuse and copytruncate. `dev` and `ino` are Go `uint64` bit-cast into IPLD's signed integers, so values at or above 2^63 appear negative in the JSON but round-trip exactly.
@@ -120,6 +130,13 @@ Batch format (DAG-JSON). The codec sorts map keys by their UTF-8 bytes and strip
 - **Signature rules live only in `internal/verify`**: missing, wrong-length and invalid `sig` all fail there. `seal.Decode()` checks structure only.
 - **Strings must be valid UTF-8**; `seal.Encode()` rejects anything else (the codec would otherwise replace bad bytes lossily). The collector escapes invalid bytes as visible `\xNN` text before sealing.
 - A golden batch lives in `internal/seal/testdata/`; `checks.interop` confirms stock kubo produces the same bytes and CID.
+
+### Sealing
+
+- **When a batch closes:** a window opens with the first line after the last seal and closes after 10s or when the next line wouldn't fit under the 512 KiB cap; that line opens the next window. After 60s with no seal, an empty batch spans the previous `ts_end` to now, with an empty range at each source's position. After a restart, windows start at the restart time, so downtime stays a visible gap.
+- **Windows are timed by the monotonic clock** (`CLOCK_BOOTTIME` on Linux); the wall clock only labels `ts_start`/`ts_end`, and `ts_end` is clamped to `≥ ts_start`.
+- **Size** is a running sum: each event is encoded once on arrival, the small header is encoded exactly, and fixed margins cover what signing adds. The exact `Encode` at seal time is a bug check.
+- **One batch in flight:** the batcher returns an unsigned batch with `seq` and `prev` set and refuses to seal again until the shell commits its block CID (signed, stored, head saved), because the next `prev` is that CID. A failed store is retried with the same batch.
 
 ### Invariants
 

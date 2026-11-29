@@ -73,24 +73,31 @@ func validate(b Batch) error {
 		return fmt.Errorf("batch window: %w", ErrZeroTime)
 	}
 	for i, e := range b.Events {
-		if e.TS.IsZero() {
-			return fmt.Errorf("event %d ts: %w", i, ErrZeroTime)
-		}
-		for name, s := range map[string]string{"host": e.Host, "source": e.Source, "action": e.Action, "raw": e.Raw} {
-			if !utf8.ValidString(s) {
-				return fmt.Errorf("event %d %s: %w", i, name, ErrInvalidUTF8)
-			}
-		}
-		for k, v := range e.Fields {
-			if !utf8.ValidString(k) || !utf8.ValidString(v) {
-				return fmt.Errorf("event %d field %q: %w", i, k, ErrInvalidUTF8)
-			}
+		if err := validateEvent(e); err != nil {
+			return fmt.Errorf("event %d %w", i, err)
 		}
 	}
 	if err := validateClock(b.Clock); err != nil {
 		return err
 	}
 	return validateCursor(b.Cursor)
+}
+
+func validateEvent(e event.Event) error {
+	if e.TS.IsZero() {
+		return fmt.Errorf("ts: %w", ErrZeroTime)
+	}
+	for name, s := range map[string]string{"host": e.Host, "source": e.Source, "action": e.Action, "raw": e.Raw} {
+		if !utf8.ValidString(s) {
+			return fmt.Errorf("%s: %w", name, ErrInvalidUTF8)
+		}
+	}
+	for k, v := range e.Fields {
+		if !utf8.ValidString(k) || !utf8.ValidString(v) {
+			return fmt.Errorf("field %q: %w", k, ErrInvalidUTF8)
+		}
+	}
+	return nil
 }
 
 func validateClock(c Clock) error {
