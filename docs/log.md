@@ -9,6 +9,24 @@ Newest first. One entry per design decision or non-trivial fix.
 - **Why / what forced it:**
 -->
 
+## 2026-11-29: Block store: our own files, no network and no IPNS in M1
+- **Decided:**
+  - **Backend:** `cairnd` keeps blocks itself, standard library only: one file per block under `<state dir>/blocks/<shard>/`, sharded like flatfs, each written atomically (temp file, fsync, rename, fsync dir; a new shard dir also fsyncs its parent). The atomic-write helpers moved from the head file code into `internal/atomicfile` and are shared. No IPFS daemon and no network in M1; M3 adds peer networking on the go-libp2p already in use.
+  - **Keys:** base32 of the full CID bytes, so a block can never be found under another codec.
+  - **Pin set:** at `<state dir>/pins`, built now even though nothing is ever garbage-collected in M1, so M3 retention has it.
+  - **IPFS compatibility** is proven by exporting a stored chain and walking it with stock kubo, not by sharing kubo's on-disk layout.
+  - **Publishing:** none in M1. The sealer's publisher does nothing, and the head file is the only head record. M3's design decides whether heads travel by IPNS, by `cairn/heads` pubsub, or both. Nothing is sent to the public IPFS DHT.
+- **Alternatives:**
+  - An external kubo daemon over its RPC API: a small dependency, but two processes to run.
+  - Embedded Kubo: hundreds of modules.
+  - `boxo/blockstore` on flatfs: about 19 new modules for caching layers M1 doesn't need.
+  - flatfs directly (briefly chosen, then replaced): about 7 new modules, including IPFS's `go-log`/`zap` logging stack, which can't be routed into `slog`; our own version is about 70 lines, the same size as the wrapper flatfs needed.
+  - Kubo-compatible keys: only useful if kubo opened our folder directly.
+  - Local signed IPNS records now (briefly chosen, then reversed): speculative, because `cairn/heads` may make IPNS redundant in M3, and it would bring `boxo` in solely for that.
+  - Publishing to the public DHT: announces which hosts run Cairn and when they are active.
+- **Why / what forced it:** One process, no new modules (step 5 leaves `go.mod` unchanged), `slog` as the only logger, and nothing leaving the node.
+- **Known gap:** an old head file restored from a backup still goes undetected on a single node (see "Sealer shell"); peer-held heads in M3 close it.
+
 ## 2026-11-29: The boot clock is best-effort evidence
 - **Decided:** Keep the sealed `clock`, but treat it as evidence, not a guarantee. If the boot ID or `CLOCK_BOOTTIME` can't be read on Linux, the sealer logs a warning and runs without sealing a clock; a Linux batch without `clock` is then itself an anomaly. `nix flake check` also type-checks and lints the code for Linux, because Linux-only files are never compiled on the macOS dev machine.
 - **Alternatives:**

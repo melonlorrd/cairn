@@ -6,6 +6,8 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+
+	"melonlorrd/cairn/internal/atomicfile"
 )
 
 var (
@@ -27,21 +29,15 @@ func ReadHeadFile(dir string) (HeadRef, error) {
 	return ParseHead(data)
 }
 
-// The directory fsync makes the rename itself durable.
 func WriteHeadFile(dir string, ref HeadRef) error {
 	data, err := FormatHead(ref)
 	if err != nil {
 		return err
 	}
-	tmp, err := writeTemp(dir, data)
-	if err != nil {
-		return err
+	if err := atomicfile.Replace(dir, headFileName, data); err != nil {
+		return fmt.Errorf("write head file: %w", err)
 	}
-	if err := os.Rename(tmp, filepath.Join(dir, headFileName)); err != nil {
-		_ = os.Remove(tmp)
-		return fmt.Errorf("replace head file: %w", err)
-	}
-	return syncDir(dir)
+	return nil
 }
 
 // Linking fails if the name is taken, so "create only if absent" is one atomic step.
@@ -50,7 +46,7 @@ func InitHeadFile(dir string) error {
 	if err != nil {
 		return err
 	}
-	tmp, err := writeTemp(dir, data)
+	tmp, err := atomicfile.WriteTemp(dir, data)
 	if err != nil {
 		return err
 	}
@@ -61,44 +57,5 @@ func InitHeadFile(dir string) error {
 		}
 		return fmt.Errorf("create head file: %w", err)
 	}
-	return syncDir(dir)
-}
-
-func writeTemp(dir string, data []byte) (string, error) {
-	f, err := os.CreateTemp(dir, ".head-*")
-	if err != nil {
-		return "", fmt.Errorf("create temp head file: %w", err)
-	}
-	name := f.Name()
-	fail := func(err error) (string, error) {
-		_ = f.Close()
-		_ = os.Remove(name)
-		return "", err
-	}
-	if err := f.Chmod(0o600); err != nil {
-		return fail(fmt.Errorf("chmod temp head file: %w", err))
-	}
-	if _, err := f.Write(data); err != nil {
-		return fail(fmt.Errorf("write temp head file: %w", err))
-	}
-	if err := f.Sync(); err != nil {
-		return fail(fmt.Errorf("sync temp head file: %w", err))
-	}
-	if err := f.Close(); err != nil {
-		_ = os.Remove(name)
-		return "", fmt.Errorf("close temp head file: %w", err)
-	}
-	return name, nil
-}
-
-func syncDir(dir string) error {
-	d, err := os.Open(dir)
-	if err != nil {
-		return fmt.Errorf("open state dir: %w", err)
-	}
-	defer func() { _ = d.Close() }()
-	if err := d.Sync(); err != nil {
-		return fmt.Errorf("sync state dir: %w", err)
-	}
-	return nil
+	return atomicfile.SyncDir(dir)
 }

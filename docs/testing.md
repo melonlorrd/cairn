@@ -4,7 +4,7 @@ Every test entry point is a plain Nix command; none needs an AI agent.
 
 | Command | What it runs | Where | Time |
 |---|---|---|---|
-| `nix flake check` | `go test -race ./...`, golangci-lint (also type-checked and linted for Linux), the build, and the kubo interop check of the golden batch | Nix sandbox on the host, no network, no VM | about 1 min |
+| `nix flake check` | `go test -race ./...`, golangci-lint (also type-checked and linted for Linux), the build, and two kubo checks: the golden batch re-encodes identically, and a chain exported from our store is accepted block for block and walked from head to genesis | Nix sandbox on the host, no network, no VM | about 1 min |
 | `nix run .#test-linux` | `go test -race -count=1 ./...` on Linux, so `//go:build linux` code actually runs | Apple Silicon Mac: the `cairn-test` vfkit VM. Linux host: natively | warm about 10 s, first run or `--fresh` about 1–2 min |
 
 ## When each is required

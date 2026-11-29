@@ -94,6 +94,23 @@
             ipfs block get "$got" | cmp - $golden/golden-unsigned.dag-json
             touch $out
           '';
+
+          store-interop = goCheck "store-interop" [ pkgs.kubo ] ''
+            go run ./internal/store/export blocks > head
+            export IPFS_PATH=$TMPDIR/ipfs
+            ipfs init --empty-repo >/dev/null
+            for f in blocks/*.dag-json; do
+              want=$(basename "$f" .dag-json)
+              got=$(ipfs block put --cid-codec dag-json --mhtype sha2-256 < "$f")
+              [ "$got" = "$want" ] || { echo "kubo stored $f as $got"; exit 1; }
+            done
+            c=$(cat head) n=0
+            while [ -n "$c" ]; do
+              n=$((n + 1))
+              c=$(ipfs dag get --output-codec dag-json "$c" | sed -n 's|.*"prev":{"/":"\([a-z0-9]*\)"}.*|\1|p')
+            done
+            [ "$n" -eq 5 ] || { echo "kubo walked $n batches from the head, want 5"; exit 1; }
+          '';
         });
 
       legacyPackages.aarch64-darwin = lab.legacyPackages.aarch64-darwin;
