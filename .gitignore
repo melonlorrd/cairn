@@ -10,3 +10,12 @@
 # coverage output
 *.out
 coverage.html
+
+# go test -c binaries
+*.test
+
+# the flake vendors modules itself (goModules); a local `go mod vendor` must not be committed
+/vendor/
+
+# macOS Finder metadata
+.DS_Store

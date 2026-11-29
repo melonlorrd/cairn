@@ -16,9 +16,44 @@
         "type": "github"
       }
     },
+    "nixpkgs_2": {
+      "locked": {
+        "lastModified": 1794495034,
+        "narHash": "sha256-E0hYoioqUtM2XmPPvYYpJgdADF5AW9oOoPSEiM9dTHQ=",
+        "owner": "nixos",
+        "repo": "nixpkgs",
+        "rev": "2074cc672349f14240fb7ea90d509e0b643e9dd4",
+        "type": "github"
+      },
+      "original": {
+        "owner": "nixos",
+        "ref": "nixpkgs-unstable",
+        "repo": "nixpkgs",
+        "type": "github"
+      }
+    },
     "root": {
       "inputs": {
-        "nixpkgs": "nixpkgs"
+        "nixpkgs": "nixpkgs",
+        "vfkit-nix": "vfkit-nix"
+      }
+    },
+    "vfkit-nix": {
+      "inputs": {
+        "nixpkgs": "nixpkgs_2"
+      },
+      "locked": {
+        "lastModified": 1795278122,
+        "narHash": "sha256-vwhulJazS07NywTE/tZAVrRfGYGWbdXtpCRTKdMcCfU=",
+        "owner": "melonlorrd",
+        "repo": "vfkit-nix",
+        "rev": "d9bae288d96eeeaa7e0eac8441cbc551b79c28a4",
+        "type": "github"
+      },
+      "original": {
+        "owner": "melonlorrd",
+        "repo": "vfkit-nix",
+        "type": "github"
       }
     }
   },

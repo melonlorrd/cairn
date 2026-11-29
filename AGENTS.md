@@ -2,7 +2,7 @@
 
 Cairn: a tiny, tamper-evident SIEM for platforms in Go. Events are sealed into a hash chain on IPFS, rules detect attacks, nodes gossip over libp2p.
 
-**At the start of each session, read `docs/design.md` (architecture, chain invariants, conventions) and `docs/log.md` (past decisions).** If the code and `docs/design.md` disagree, point it out.
+**At the start of each session, read `docs/design.md` (architecture, chain invariants, conventions), `docs/log.md` (past decisions) and `docs/testing.md` (what to run when).** If the code and `docs/design.md` disagree, point it out.
 
 ## How we work
 
@@ -19,6 +19,7 @@ I'm using this project to learn AI-driven development. I make the design decisio
 - When breaking code to show a test can fail, confirm the break applied and compiles, and that the failure is the intended test, not a build error.
 - Write the test file before the implementation, even for shell code; a stub run that goes red is the first check.
 - A change is done when `nix flake check` passes, not when you say so.
+- A change touching Linux-specific code (`*_linux*` files, flock, clocks, the tailer, `/proc`, `/var/log`) is done only once `nix run .#test-linux` passes too; include its summary in the report. See `docs/testing.md`.
 
 ### Implementing
 - One concern per change, a few hundred lines at most. If a task is bigger, split it and tell me the split.
@@ -50,6 +51,6 @@ After a design decision or non-trivial fix, remind me to log it in `docs/log.md`
 
 ## Project context
 - **What it is:** see `docs/design.md`.
-- **Current milestone:** M1 — single node: auth.log collector, sealer, IPFS store, `cairn verify`. Repo is empty so far.
-- **Known gaps / open questions:** sealer behaviour when a batch window has no events (seal empty, skip, or periodic checkpoint); decide in sealer design. Also see `docs/log.md`.
+- **Current milestone:** M1 — single node: auth.log collector, sealer, IPFS store, `cairn verify`. Done: format, signing, verify, sealer (steps 1–4). Next: IPFS store (5), auth.log collector (6), CLI and end-to-end test (7).
+- **Known gaps / open questions:** see the "Known gap" and "Open" lines in `docs/log.md`.
 - **M1 done when:** sealing auth.log events produces a valid chain in IPFS, and `cairn verify` passes on it and fails on edit, delete, reorder, `seq` gap, bad signature and non-canonical encoding, each with a table-driven test; `nix flake check` is green.

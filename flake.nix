@@ -3,8 +3,10 @@
 
   # Not bare `nixpkgs`: on Determinate Nix that resolves to a weekly FlakeHub channel.
   inputs.nixpkgs.url = "github:NixOS/nixpkgs/nixos-26.05";
+  # Keeps its own nixpkgs pin: it only runs `vf` on the Mac, so ours need not match.
+  inputs.vfkit-nix.url = "github:melonlorrd/vfkit-nix";
 
-  outputs = { self, nixpkgs }:
+  outputs = { self, nixpkgs, vfkit-nix }:
     let
       systems = [ "aarch64-darwin" "x86_64-darwin" "aarch64-linux" "x86_64-linux" ];
       forAllSystems = f: nixpkgs.lib.genAttrs systems (system: f nixpkgs.legacyPackages.${system});
@@ -14,6 +16,15 @@
       buildGoModuleFor = pkgs: pkgs.buildGoModule.override { go = goFor pkgs; };
 
       version = self.shortRev or self.dirtyShortRev or "dev";
+
+      # The Linux test VM gets the same Go as the dev shell; bump goLinuxHash with go_1_27.
+      mac = nixpkgs.legacyPackages.aarch64-darwin;
+      goLinuxHash = "sha256-h59dv1xVtAIM1SJ+iXy1MU0CoJ/Ag41WJZy46l4T+Fk=";
+      lab = vfkit-nix.lib.mkProject (import ./deploy/vf.nix {
+        goVersion = mac.go_1_27.version;
+        goHash = goLinuxHash;
+      });
+      vf = vfkit-nix.packages.aarch64-darwin.vf;
 
       cairnFor = pkgs: (buildGoModuleFor pkgs) {
         pname = "cairn";
@@ -85,6 +96,43 @@
           '';
         });
 
+      legacyPackages.aarch64-darwin = lab.legacyPackages.aarch64-darwin;
+
+      apps = forAllSystems (pkgs:
+        let
+          inherit (pkgs.stdenv.hostPlatform) system isLinux;
+          app = script: { type = "app"; program = "${script}/bin/test-linux"; };
+          inVM = pkgs.writeShellApplication {
+            name = "test-linux";
+            runtimeInputs = [ vf pkgs.git ];
+            text = ''
+              root=$(git rev-parse --show-toplevel)
+              cd "$root"
+              export VF_FLAKE="$root"
+              if [ "''${1:-}" = "--fresh" ]; then vf cairn-test rebuild; else vf cairn-test up; fi
+              # shellcheck disable=SC2016 # $PATH must expand inside the VM, not on the Mac
+              vf cairn-test ssh -- 'cd /mnt/project &&
+                export PATH=/opt/vf/go/bin:$PATH GOCACHE=/data/go-cache GOMODCACHE=/data/go-mod &&
+                go version && go test -race -count=1 ./...'
+            '';
+          };
+          native = pkgs.writeShellApplication {
+            name = "test-linux";
+            runtimeInputs = [ (goFor pkgs) pkgs.gcc pkgs.git ];
+            text = ''
+              cd "$(git rev-parse --show-toplevel)"
+              go version && go test -race -count=1 ./...
+            '';
+          };
+          unsupported = pkgs.writeShellApplication {
+            name = "test-linux";
+            text = ''echo "test-linux needs an Apple Silicon Mac (vfkit) or a Linux host" >&2; exit 1'';
+          };
+        in
+        {
+          test-linux = app (if isLinux then native else if system == "aarch64-darwin" then inVM else unsupported);
+        });
+
       devShells = forAllSystems (pkgs: {
         default = pkgs.mkShell {
           packages = [
@@ -92,7 +140,7 @@
             pkgs.gopls
             pkgs.golangci-lint
             pkgs.git
-          ];
+          ] ++ nixpkgs.lib.optional (pkgs.stdenv.hostPlatform.system == "aarch64-darwin") vf;
         };
       });
     };

@@ -39,7 +39,7 @@ flowchart TD
 | Verify | `internal/verify` | Chain verification. |
 | CLI | `cmd/cairn` | `cairnd` daemon and `cairn` (verify, get, query, rules, reindex). |
 
-Other dirs: `internal/event` (shared Event type), `rules/` (built-in rules), `deploy/` (systemd unit, 3-node docker-compose demo).
+Other dirs: `internal/event` (shared Event type), `rules/` (built-in rules), `deploy/` (vfkit-nix VM definitions; later the systemd unit and the multi-node demo).
 
 ## Code layout
 
@@ -84,7 +84,10 @@ internal/verify/
   sig_test.go             every way a signature or identity can be wrong
   chain_test.go           in-memory chains, one per tamper case, driven through Step
   walk_shell_test.go      Walk with a fake store: holes, outages, cancellation
-flake.nix                 dev shell, build, checks (test -race, lint, interop)
+deploy/
+  vf.nix                  vfkit-nix project: the cairn-test Linux VM
+  blueprints/go.nix       the official Go release for the VM, shared in read-only
+flake.nix                 dev shell, build, checks (test -race, lint, interop), apps.test-linux
 .golangci.yml             standard linters + errorlint, gofmt, FCIS rules (depguard, forbidigo)
 docs/                     design.md (this file), log.md (decisions)
 ```
@@ -252,7 +255,7 @@ Open for M3: the fetch timeout, how operators clear a freeze, and length-prefixi
 ## Stack and conventions
 
 - Go 1.27, module path `melonlorrd/cairn`. Embedded Kubo/boxo, go-libp2p-pubsub, go-systemd sdjournal, `modernc.org/sqlite` (no CGO), `go.yaml.in/yaml/v3`, `log/slog`. File tailing and the CLI use the stdlib only (own tailer; `flag`, no cobra).
-- Tooling lives in `flake.nix` (no Makefile). `nix develop` (or direnv) gives the dev shell; `nix build` builds; `nix flake check` runs the tests (`-race`) and lint; `nix run .#demo` runs the demo. A change is done when `nix flake check` passes.
+- Tooling lives in `flake.nix` (no Makefile). `nix develop` (or direnv) gives the dev shell; `nix build` builds; `nix flake check` runs the tests (`-race`), lint (also type-checked for Linux), the build and the kubo interop check; `nix run .#test-linux` runs the tests on Linux (a vfkit-nix VM on Apple Silicon, natively on a Linux host). A change is done when `nix flake check` passes, and `nix run .#test-linux` too if it touches Linux-specific code (see `docs/testing.md`). Planned: `nix run .#demo` and `nix run .#e2e` on multiple nodes, as vfkit-nix fleets on a Mac and docker compose on a Linux host, with the scenarios written once.
 - **Functional core, imperative shell.** Decisions (parsing, redaction, batching, encoding, CIDs, verification, rule evaluation) are pure functions over values: no I/O, no clock, no randomness, no globals. The shell (files, IPFS, network, `time.Now`, signals) gathers inputs, calls the core and performs the effects the core asks for. Core code is tested with plain values, without mocks.
 - No comments that restate the code. Names and structure carry the meaning; a comment is only for a *why* the code can't show (a non-obvious constraint, a spec reference, a rejected alternative).
 - Errors wrapped with context (`fmt.Errorf("seal batch %d: %w", seq, err)`); no panics outside `main`.
