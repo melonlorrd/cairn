@@ -9,6 +9,14 @@ Newest first. One entry per design decision or non-trivial fix.
 - **Why / what forced it:**
 -->
 
+## 2026-11-29: The boot clock is best-effort evidence
+- **Decided:** Keep the sealed `clock`, but treat it as evidence, not a guarantee. If the boot ID or `CLOCK_BOOTTIME` can't be read on Linux, the sealer logs a warning and runs without sealing a clock; a Linux batch without `clock` is then itself an anomaly. `nix flake check` also type-checks and lints the code for Linux, because Linux-only files are never compiled on the macOS dev machine.
+- **Alternatives:**
+  - Refuse to start when the clock can't be read: trades availability for a control a deliberate attacker can defeat anyway.
+  - Drop the clock from the format and rely on M3 heartbeats: simpler, but loses cheap detection of clock jumps and careless tampering.
+- **Why / what forced it:** The earlier entry claimed "a clock root can't set". Nobody can set `CLOCK_BOOTTIME`, but root can bind-mount a fake `boot_id` or run the sealer in a time namespace with an offset boot clock, and can replace the binary anyway. The clock still catches NTP steps, VM resumes and careless resets (`date -s` plus a restart), which is most of what happens in practice.
+- **Mitigation for the deliberate attacker:** M3 peers. Heartbeats are timed by the receiving peers' clocks, so a node going silent is recorded by machines the attacker doesn't control, and peers' copies of heads and recent batches make a later rewrite conflict. Remaining limit: a node that keeps running a modified agent can seal whatever it likes from then on; it can't erase what was sealed and replicated before.
+
 ## 2026-11-29: Sealer package, startup checks, rejected lines, publishing
 - **Decided:**
   - **Package:** the sealer loop lives in a new package, `internal/sealer`. It imports `seal` (format and batcher) and `verify` (signature check); `seal` stays free of `verify`.
@@ -71,6 +79,7 @@ Newest first. One entry per design decision or non-trivial fix.
 - **Why / what forced it:** Product view: a SIEM should keep the fields analysts and rules care about by design, not because the budget happened to suffice, and an attacker chooses when the budget is tight. Truncation never loses evidence outright: `raw` keeps the full line (or its head, tail and hash).
 
 ## 2026-11-29: Batches carry a clock root can't set
+- **Corrected** by "The boot clock is best-effort evidence": root can't set the clock, but can fake what the sealer reads.
 - **Decided:** Every batch records the Linux `boot_id` and `CLOCK_BOOTTIME` (nanoseconds since boot, counts through suspend, not settable) at the window's start and end, next to the wall-clock `ts_start`/`ts_end`. Absent on non-Linux. Information only, like the wall clock: verify doesn't check it. `golang.org/x/sys/unix` becomes a direct dependency, read only from a shell file.
 - **Alternatives:** Wall clock only. An explicit "restarted" flag on the first batch after a start (shows restarts but not wall-clock jumps within a run).
 - **Why / what forced it:** An attacker who kills the agent, acts, sets the wall clock back and restarts can make the downtime vanish from the chain's timeline. The sealed lines aren't lost (the cursor resumes), but the gap is. With a boot-time clock, a process restart shows as a jump between batches, a reboot as a new `boot_id`, and a wall-clock jump as wall time and boot time moving by different amounts.

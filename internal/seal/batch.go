@@ -25,6 +25,7 @@ type Batch struct {
 }
 
 // Unlike TSStart/TSEnd, the boot clock can't be set, so it exposes wall-clock jumps and restarts.
+// It is evidence, not a guarantee: root can fake what the sealer reads (see docs/design.md).
 type Clock struct {
 	Boot      string // /proc/sys/kernel/random/boot_id
 	BootStart int64  // CLOCK_BOOTTIME nanoseconds

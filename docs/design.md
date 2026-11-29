@@ -73,6 +73,9 @@ internal/sealer/
   core.go          core   checkHead (re-hash, decode, seq, signature of the head block), backoff
   sealer_shell.go  shell  Open (resume from head), Run (lines/ticks -> batches), commit order, retry
   lock_shell.go    shell  Lock: flock on <state dir>/lock
+  clock_linux_shell.go shell NewClock: CLOCK_BOOTTIME + boot_id; falls back (with a warning) if unreadable
+  clock_other_shell.go shell NewClock off Linux: Go monotonic clock, no boot id
+  clock_shell.go   shell  the monotonic clock both fall back to
   sealer_test.go          fake store/head/clock: startup refusals, order, retry, crash points
 internal/verify/
   sig.go           core   CheckSig(batch, expected node ID)
@@ -131,7 +134,10 @@ Batch format (DAG-JSON). The codec sorts map keys by their UTF-8 bytes and strip
   - `cairn.*` field names are reserved for the sealer.
   - **Parser guideline:** mark fields an attacker fully controls and that carry little meaning (user agent, free-form text) as low, so they can't squeeze out the fields rules and analysts need.
 - **`cursor`:** for each source name, the byte ranges of each log file this batch covers: `{file, from, to}`, with `0 ≤ from ≤ to`, always ending on a line boundary. A rotation inside one window gives two segments (the example: the end of the old file, then the new one); an empty "still alive" batch has `from == to`. On restart the sealer resumes from the head batch's cursor.
-- **`clock`:** the Linux `boot_id` and `CLOCK_BOOTTIME` nanoseconds at the window's start and end, read at the same moments as `ts_start`/`ts_end`. Root can't set the boot clock, so a restart shows as a jump between batches, a reboot as a new `boot`, and a wall-clock change as wall and boot time moving by different amounts. Omitted where there is no boot clock (non-Linux). Information only; verify doesn't check it.
+- **`clock`:** the Linux `boot_id` and `CLOCK_BOOTTIME` nanoseconds at the window's start and end, read at the same moments as `ts_start`/`ts_end`. Information only; verify doesn't check it. Omitted off Linux, and on Linux when the boot clock can't be read (the sealer logs a warning and keeps running), so a Linux batch without `clock` is itself an anomaly worth investigating.
+  - **What it shows:** a sealer restart as a jump in boot time between batches, a reboot as a new `boot`, and a wall-clock change (NTP step, VM resume, `date -s`) as wall and boot time moving by different amounts.
+  - **What it doesn't stop:** it's evidence, not a guarantee. Nobody can *set* `CLOCK_BOOTTIME`, but root can bind-mount a fake `boot_id` or start the sealer in a time namespace with an offset boot clock, and root can replace the sealer binary anyway. It catches clock jumps and careless tampering, not a deliberate root attacker.
+  - **How peers mitigate this (M3):** each node's heartbeats are timed by the *receiving* peers' clocks, so when a node goes silent, a quorum of peers records and alerts on it, from machines the attacker doesn't control. A forged local clock can hide downtime from the node's own chain, but not from its peers' records. Peers also hold its heads and recent batches, so a history rewritten after the fact conflicts with what they recorded. What peers still can't catch: a compromised node that keeps running a modified agent, heartbeating and sealing whatever it likes from then on. That's the limit of any agent-based design; what the attacker can't do is erase what was already sealed and replicated before they took over.
 - **File identity:** `dev` and `ino` plus `fingerprint`, the sha2-256 of the file's first line (omitted until the file has one). The fingerprint catches inode reuse and copytruncate. `dev` and `ino` are Go `uint64` bit-cast into IPLD's signed integers, so values at or above 2^63 appear negative in the JSON but round-trip exactly.
 - **Empty values are omitted** (empty strings, empty `fields`, empty `sig`). `prev` is always present: `null` only for genesis.
 - **Timestamps** are UTC RFC 3339 with exactly 9 fractional digits, and never the zero time: `seal.Encode()` rejects an unset `ts`, `ts_start` or `ts_end`. A collector that can't parse a line's time uses its receive time; the original text stays in `raw`.

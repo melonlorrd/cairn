@@ -43,9 +43,8 @@ func Start(expected peer.ID, checkpoints []Checkpoint) State {
 
 func (s State) Summary() Summary { return s.summary }
 
-// Step checks one block, walking from the head towards genesis. The first call's want is the head.
-// The hash is always recomputed with seal's fixed CID prefix: the store's word is never trusted, and a
-// want made with any other hash function or codec can't match.
+// The first call's want is the head. The hash is always recomputed with seal's fixed CID prefix:
+// the store is never trusted, and a want made with another hash function or codec can't match.
 func Step(s State, want cid.Cid, data []byte) (State, cid.Cid, bool, error) {
 	fail := func(err error) (State, cid.Cid, bool, error) {
 		return s, cid.Undef, false, fmt.Errorf("block %s: %w", want, err)

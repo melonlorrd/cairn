@@ -14,8 +14,8 @@ var (
 	ErrStore        = errors.New("block store error")
 )
 
-// Fetch returns a block's bytes. It must return an error wrapping ErrMissingBlock when the block
-// doesn't exist, so a hole in the chain is never confused with an unreachable store.
+// A Fetch must wrap ErrMissingBlock for an absent block, so a hole in the chain is never
+// mistaken for an unreachable store.
 type Fetch func(ctx context.Context, c cid.Cid) ([]byte, error)
 
 func Walk(ctx context.Context, fetch Fetch, head cid.Cid, expected peer.ID, checkpoints []Checkpoint) (Summary, error) {

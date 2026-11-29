@@ -26,7 +26,6 @@ type chainHooks struct {
 	afterEncode func(i int, data []byte) []byte
 }
 
-// buildChain seals one batch per entry in seqs, in order, each linked to the block before it.
 // The hooks let a case tamper with a batch while every later batch still links to it properly.
 func buildChain(t *testing.T, key crypto.PrivKey, seqs []int64, h chainHooks) []block {
 	t.Helper()

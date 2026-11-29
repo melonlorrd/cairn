@@ -67,6 +67,9 @@
           lint = goCheck "lint" [ pkgs.golangci-lint ] ''
             export GOLANGCI_LINT_CACHE=$TMPDIR/golangci-cache
             golangci-lint run ./...
+            # Linux-only files never compile on a macOS dev machine; type-check and lint them too.
+            CGO_ENABLED=0 GOOS=linux go vet ./...
+            CGO_ENABLED=0 GOOS=linux golangci-lint run ./...
           '';
 
           # kubo re-encodes the input, so a match also proves our bytes are what stock IPFS produces.
