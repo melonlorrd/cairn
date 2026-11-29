@@ -9,6 +9,23 @@ Newest first. One entry per design decision or non-trivial fix.
 - **Why / what forced it:**
 -->
 
+## 2026-11-29: Sealer shell: head file, commit order, failures, clocks
+- **Decided:**
+  - **Head file:** `<state dir>/head` (default `/var/lib/cairn/head`, mode 0600) holds `{"v":1,"seq":N,"cid":…}`, written atomically (temp file, fsync, rename, fsync dir). `cairn init` writes the key and an explicit empty-chain head `{"v":1,"seq":-1}`; a missing or corrupt head file always refuses to start. On start the sealer fetches the head block, checks its `seq` against the file and its signature against our key, and resumes from its cursor.
+  - **Per-batch order:** sign, store, write the head file, `Commit`, publish. The head is re-published on every start, so a crash before publishing self-heals.
+  - **Rejected lines:** sealed as a replacement event (`action: "rejected"`) with the reason and the original length and sha2-256, without the text, so cursor coverage stays honest.
+  - **Bugs** (`ErrBatchTooLarge`, encoding or signing errors): the daemon stops with a clear error; a crash loop is accepted over silently skipping data.
+  - **Store or head write down:** retry the same batch forever with backoff (1s up to 30s). The batcher refuses lines meanwhile, so the collector stops reading and unread lines wait in the log file; nothing is buffered in memory.
+  - **Clocks:** Linux only (`CLOCK_BOOTTIME`, `boot_id`); other systems use Go's monotonic clock and seal no clock. Per-OS files use `//go:build` and keep the `*_shell.go` name.
+- **Alternatives:**
+  - `cairn init` sealing genesis: needs IPFS at init time.
+  - Dropping rejected lines: the cursor would cover bytes the chain says nothing about.
+  - Skipping a batch that hits a bug: silently loses data.
+  - An in-memory queue while the store is down: needs a size limit and loses its contents on crash; the log file already holds the lines.
+  - OS file-name suffixes (`_linux.go`): would break the `*_shell.go` lint exemption.
+- **Why / what forced it:** Every crash point must leave a chain with no `seq` gap and every line sealed exactly once. Unread lines are safest where they already are.
+- **Known gaps:** restoring an older valid head file makes the sealer fork its own history; peer-held heads (M3) catch it. A log file rotated away during a long store outage loses its unread lines; the cursor's fingerprint makes that visible.
+
 ## 2026-11-29: Batcher timing and commit order
 - **Decided:**
   - Windows and the idle timer are measured on the monotonic clock; the wall clock only labels batches.

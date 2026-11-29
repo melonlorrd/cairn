@@ -61,10 +61,13 @@ internal/seal/
   sign.go          core   SigningPayload, Sign (ed25519 is deterministic, so signing is pure)
   limits.go        core   Config and Validate; per-event limits, elision, tiered field budget, event size
   batcher.go       core   Batcher: when to seal and what goes in each batch (windows, size cap, idle, cursor)
+  headfile.go      core   HeadRef, FormatHead, ParseHead (strict; seq -1 = empty chain)
+  headfile_shell.go shell ReadHeadFile, WriteHeadFile (atomic replace), InitHeadFile (create only if absent)
   encode_test.go          table-driven tests over plain values
   sign_test.go            signing tests against a fixed-seed test key
   limits_test.go          config bounds, elision, field budget and priorities, worst case
   batcher_test.go         windows, size cap, commit order, cursor, idle, restart, clock jumps
+  headfile_test.go        parse rules; write/read/init against a temp dir
   testdata/               golden batch bytes, CID and signature; checked against kubo by checks.interop
 internal/verify/
   sig.go           core   CheckSig(batch, expected node ID)
