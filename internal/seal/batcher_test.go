@@ -2,6 +2,8 @@ package seal
 
 import (
 	"bytes"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"strings"
@@ -346,4 +348,100 @@ func TestBatcherRejectedLineLeavesStateUnchanged(t *testing.T) {
 	if got := mustTick(t, b, at(11)); got != nil {
 		t.Errorf("rejected line opened a window: %+v", got)
 	}
+}
+
+func TestBatcherAddRejected(t *testing.T) {
+	bad := line(fileA, 0, "user \xff root", at(1))
+	bad.Event.Host = "web-\xff"
+	sum := sha256Hex("user \xff root")
+
+	b := newBatcher(t, DefaultConfig(), nil, at(0))
+	good := line(fileA, bad.To, "fine", at(2))
+	if _, err := b.AddRejected(bad, "event raw: string is not valid \xffUTF-8", at(1)); err != nil {
+		t.Fatalf("AddRejected: %v", err)
+	}
+	mustAdd(t, b, good, at(2))
+	if got := mustTick(t, b, at(10.9)); got != nil {
+		t.Fatal("a rejected line changed the window timing")
+	}
+	got := mustTick(t, b, at(11))
+	if got == nil || len(got.Events) != 2 {
+		t.Fatalf("want one batch with the replacement and the next line, got %+v", got)
+	}
+
+	r := got.Events[0]
+	if r.Action != "rejected" || r.Raw != "" {
+		t.Errorf("replacement action %q raw %q, want rejected with no text", r.Action, r.Raw)
+	}
+	if r.Fields["cairn.raw_len"] != fmt.Sprint(len(bad.Event.Raw)) || r.Fields["cairn.raw_sha256"] != sum {
+		t.Errorf("replacement length/hash %q/%q, want %d/%s", r.Fields["cairn.raw_len"], r.Fields["cairn.raw_sha256"], len(bad.Event.Raw), sum)
+	}
+	if !strings.Contains(r.Fields["cairn.rejected"], "not valid") {
+		t.Errorf("replacement reason %q", r.Fields["cairn.rejected"])
+	}
+	if r.Host != "" || r.Source != "auth" {
+		t.Errorf("invalid host should be dropped, valid source kept: host %q source %q", r.Host, r.Source)
+	}
+	if want := []Segment{{File: fileA, From: 0, To: good.To}}; !segmentsEqual(got.Cursor["auth"], want) {
+		t.Errorf("cursor %+v, want the rejected line's bytes covered: %+v", got.Cursor["auth"], want)
+	}
+	if _, err := EncodeUnsigned(*got); err != nil {
+		t.Errorf("batch with a replacement event does not encode: %v", err)
+	}
+}
+
+func TestBatcherAddRejectedZeroTime(t *testing.T) {
+	b := newBatcher(t, DefaultConfig(), nil, at(0))
+	l := line(fileA, 0, "no time", at(1))
+	l.Event.TS = time.Time{}
+	if _, err := b.AddRejected(l, "ts: zero timestamp", at(3)); err != nil {
+		t.Fatalf("AddRejected: %v", err)
+	}
+	got := mustTick(t, b, at(13))
+	if !got.Events[0].TS.Equal(at(3).Wall) {
+		t.Errorf("replacement ts %v, want the arrival time %v", got.Events[0].TS, at(3).Wall)
+	}
+}
+
+func TestBatcherBrokenLine(t *testing.T) {
+	tests := []struct {
+		name   string
+		mutate func(*Line)
+	}{
+		{name: "empty source", mutate: func(l *Line) { l.Source = "" }},
+		{name: "invalid utf8 source", mutate: func(l *Line) { l.Source = "a\xff" }},
+		{name: "negative from", mutate: func(l *Line) { l.From = -1 }},
+		{name: "to before from", mutate: func(l *Line) { l.To = l.From - 1 }},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			b := newBatcher(t, DefaultConfig(), nil, at(0))
+			l := line(fileA, 10, "x", at(1))
+			tt.mutate(&l)
+			if _, err := b.Add(l, at(1)); !errors.Is(err, ErrBadLine) || IsRejectable(err) {
+				t.Errorf("Add = %v, want %v and not rejectable", err, ErrBadLine)
+			}
+			if _, err := b.AddRejected(l, "x", at(1)); !errors.Is(err, ErrBadLine) {
+				t.Errorf("AddRejected = %v, want %v", err, ErrBadLine)
+			}
+		})
+	}
+}
+
+func TestIsRejectable(t *testing.T) {
+	for _, err := range []error{ErrEventTooLarge, ErrReservedField, ErrTooManyFields, ErrInvalidUTF8, ErrZeroTime} {
+		if !IsRejectable(fmt.Errorf("wrapped: %w", err)) {
+			t.Errorf("%v not rejectable", err)
+		}
+	}
+	for _, err := range []error{ErrBadLine, ErrUncommitted, ErrBatchTooLarge, ErrBadCursor, errors.New("other")} {
+		if IsRejectable(err) {
+			t.Errorf("%v rejectable", err)
+		}
+	}
+}
+
+func sha256Hex(s string) string {
+	sum := sha256.Sum256([]byte(s))
+	return hex.EncodeToString(sum[:])
 }

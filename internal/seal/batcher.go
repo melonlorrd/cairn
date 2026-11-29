@@ -2,10 +2,14 @@ package seal
 
 import (
 	"bytes"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"maps"
 	"slices"
+	"strconv"
+	"strings"
 	"time"
 	"unicode/utf8"
 
@@ -19,7 +23,16 @@ var (
 	ErrNothingToCommit = errors.New("no batch waiting for commit")
 	ErrBatchTooLarge   = errors.New("batch exceeds the size cap")
 	ErrBadHead         = errors.New("invalid head")
+	ErrBadLine         = errors.New("invalid line")
 )
+
+// rejectable are the errors about an event's content. The line itself is sound, so its bytes
+// can still be covered honestly by a replacement event (AddRejected).
+var rejectable = []error{ErrEventTooLarge, ErrReservedField, ErrTooManyFields, ErrInvalidUTF8, ErrZeroTime}
+
+func IsRejectable(err error) bool {
+	return slices.ContainsFunc(rejectable, func(target error) bool { return errors.Is(err, target) })
+}
 
 const (
 	// signingOverhead bounds what Sign adds to an unsigned batch: node_id and sig.
@@ -101,20 +114,66 @@ func NewBatcher(cfg Config, head *Head, now Now) (*Batcher, error) {
 // Add takes one line. It returns a batch when the open window had expired or the line doesn't
 // fit under the cap; the line then opens the next window. A rejected line changes nothing.
 func (b *Batcher) Add(l Line, now Now) (*Batch, error) {
-	if b.awaiting {
-		return nil, ErrUncommitted
-	}
-	switch {
-	case !utf8.ValidString(l.Source):
-		return nil, fmt.Errorf("line source: %w", ErrInvalidUTF8)
-	case l.Source == "" || l.From < 0 || l.To < l.From:
-		return nil, fmt.Errorf("%w: line %q %d..%d", ErrBadCursor, l.Source, l.From, l.To)
+	if err := b.checkLine(l); err != nil {
+		return nil, err
 	}
 	e, size, err := prepareEvent(l.Event, b.cfg)
 	if err != nil {
 		return nil, err
 	}
+	return b.add(l, e, size, now)
+}
 
+// AddRejected covers a line whose event was refused (IsRejectable) with a replacement event:
+// the reason and the original text's length and sha2-256, but not the text itself.
+func (b *Batcher) AddRejected(l Line, reason string, now Now) (*Batch, error) {
+	if err := b.checkLine(l); err != nil {
+		return nil, err
+	}
+	e := rejectedEvent(l.Event, reason, now.Wall)
+	size, err := eventSize(e)
+	if err != nil {
+		return nil, err
+	}
+	return b.add(l, e, size, now)
+}
+
+func (b *Batcher) checkLine(l Line) error {
+	if b.awaiting {
+		return ErrUncommitted
+	}
+	if l.Source == "" || !utf8.ValidString(l.Source) || l.From < 0 || l.To < l.From {
+		return fmt.Errorf("%w: source %q, bytes %d..%d", ErrBadLine, l.Source, l.From, l.To)
+	}
+	return nil
+}
+
+func rejectedEvent(orig event.Event, reason string, arrival time.Time) event.Event {
+	ts := orig.TS
+	if ts.IsZero() {
+		ts = arrival
+	}
+	keep := func(s string) string {
+		if utf8.ValidString(s) && len(s) <= maxShortString {
+			return s
+		}
+		return ""
+	}
+	sum := sha256.Sum256([]byte(orig.Raw))
+	return event.Event{
+		TS:     ts,
+		Host:   keep(orig.Host),
+		Source: keep(orig.Source),
+		Action: "rejected",
+		Fields: map[string]string{
+			reservedPrefix + "rejected":   elide(strings.ToValidUTF8(reason, "�"), maxShortString),
+			reservedPrefix + "raw_len":    strconv.Itoa(len(orig.Raw)),
+			reservedPrefix + "raw_sha256": hex.EncodeToString(sum[:]),
+		},
+	}
+}
+
+func (b *Batcher) add(l Line, e event.Event, size int, now Now) (*Batch, error) {
 	var sealed *Batch
 	if b.open {
 		fits, err := b.fits(l, size)

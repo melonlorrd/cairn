@@ -9,6 +9,20 @@ Newest first. One entry per design decision or non-trivial fix.
 - **Why / what forced it:**
 -->
 
+## 2026-11-29: Sealer package, startup checks, rejected lines, publishing
+- **Decided:**
+  - **Package:** the sealer loop lives in a new package, `internal/sealer`. It imports `seal` (format and batcher) and `verify` (signature check); `seal` stays free of `verify`.
+  - **Startup:** take an exclusive `flock` on `<state dir>/lock` (refuse if held); read the head file; unless the chain is empty, fetch the head block, re-hash it against the file's CID, decode it, check its `seq` against the file and its signature against our node ID; re-publish the head; resume from its cursor. Any mismatch refuses to start. An unreachable store is retried with backoff, at startup as at runtime.
+  - **Rejected lines:** content errors (too large, reserved or too many fields, invalid UTF-8, zero time) are sealed as an `action: "rejected"` event with `cairn.rejected` (the reason), `cairn.raw_len` and `cairn.raw_sha256`, built in the core by `Batcher.AddRejected`. Errors in the line itself (source name, byte range) mean a collector bug and stop the daemon.
+  - **Publishing** never blocks sealing: a failure is logged, and the next commit and every startup publish again.
+- **Alternatives:**
+  - The startup signature check in the CLI: sealer logic in command wiring.
+  - Duplicating the signature check in `seal`: breaks "verify owns every signature rule".
+  - Failing fast when the store is unreachable at startup: breaks when kubo starts after `cairnd`.
+  - No lock: two daemons on one state dir would fork the chain.
+  - Retrying a publish until it succeeds: a stalled IPNS would stop sealing.
+- **Why / what forced it:** `verify` imports `seal`, so the check can't live in `seal`. A broken line can't be covered honestly, while a bad event inside a good line can.
+
 ## 2026-11-29: Sealer shell: head file, commit order, failures, clocks
 - **Decided:**
   - **Head file:** `<state dir>/head` (default `/var/lib/cairn/head`, mode 0600) holds `{"v":1,"seq":N,"cid":…}`, written atomically (temp file, fsync, rename, fsync dir). `cairn init` writes the key and an explicit empty-chain head `{"v":1,"seq":-1}`; a missing or corrupt head file always refuses to start. On start the sealer fetches the head block, checks its `seq` against the file and its signature against our key, and resumes from its cursor.
