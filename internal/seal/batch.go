@@ -24,8 +24,7 @@ type Batch struct {
 	Sig     []byte
 }
 
-// Clock is the Linux boot clock at the window's start and end. Unlike TSStart/TSEnd it can't be
-// set, so it exposes wall-clock jumps and restarts. Boot is empty where there is no boot clock.
+// Unlike TSStart/TSEnd, the boot clock can't be set, so it exposes wall-clock jumps and restarts.
 type Clock struct {
 	Boot      string // /proc/sys/kernel/random/boot_id
 	BootStart int64  // CLOCK_BOOTTIME nanoseconds

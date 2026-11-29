@@ -27,8 +27,7 @@ func ReadHeadFile(dir string) (HeadRef, error) {
 	return ParseHead(data)
 }
 
-// WriteHeadFile replaces the head file atomically: after a crash it holds either the old or the
-// new head, never a mix. The directory fsync makes the rename itself durable.
+// The directory fsync makes the rename itself durable.
 func WriteHeadFile(dir string, ref HeadRef) error {
 	data, err := FormatHead(ref)
 	if err != nil {
@@ -45,8 +44,7 @@ func WriteHeadFile(dir string, ref HeadRef) error {
 	return syncDir(dir)
 }
 
-// InitHeadFile writes the empty-chain head, refusing if any head file exists. Hard-linking the
-// temp file into place fails if the name is taken, so "create only if absent" is one atomic step.
+// Linking fails if the name is taken, so "create only if absent" is one atomic step.
 func InitHeadFile(dir string) error {
 	data, err := FormatHead(HeadRef{Seq: -1})
 	if err != nil {

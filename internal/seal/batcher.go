@@ -26,8 +26,6 @@ var (
 	ErrBadLine         = errors.New("invalid line")
 )
 
-// rejectable are the errors about an event's content. The line itself is sound, so its bytes
-// can still be covered honestly by a replacement event (AddRejected).
 var rejectable = []error{ErrEventTooLarge, ErrReservedField, ErrTooManyFields, ErrInvalidUTF8, ErrZeroTime}
 
 func IsRejectable(err error) bool {
@@ -41,16 +39,14 @@ const (
 	clockMargin = 32
 )
 
-// Now is one reading of the shell's clocks. Elapsed is monotonic (CLOCK_BOOTTIME on Linux) and
-// times every window; Wall only labels ts_start/ts_end, so wall-clock jumps can't stretch or
-// shrink a window. BootID is empty where there is no boot clock, and then no Clock is sealed.
+// Windows are timed by Elapsed (monotonic) so wall-clock jumps can't stretch or shrink them;
+// Wall only labels ts_start/ts_end.
 type Now struct {
 	Wall    time.Time
 	Elapsed int64
 	BootID  string
 }
 
-// Line is one log line as read by the collector: the byte range it occupies and its event.
 type Line struct {
 	Source string
 	File   FileID
@@ -59,7 +55,7 @@ type Line struct {
 	Event  event.Event
 }
 
-// Head is the last committed batch, as the sealer resumes from it. A nil Head starts a new chain.
+// A nil Head starts a new chain.
 type Head struct {
 	Seq    int64
 	CID    cid.Cid
@@ -71,9 +67,8 @@ type position struct {
 	off  int64
 }
 
-// Batcher decides when to seal and what goes in each batch. It does no I/O: the shell feeds it
-// lines and clock readings, signs and stores what it returns, then calls Commit with the block
-// CID. Until then it refuses to seal again, because the next batch's prev is that CID.
+// Batcher refuses to seal again until Commit: the next batch's prev is the block CID of this one,
+// which only exists once the shell has signed and stored it.
 type Batcher struct {
 	cfg       Config
 	nextSeq   int64
@@ -90,8 +85,7 @@ type Batcher struct {
 	segs       map[string][]Segment
 }
 
-// NewBatcher starts at now, never earlier: after a restart the downtime since the head's
-// ts_end stays a visible gap instead of being covered by an idle batch.
+// Starting at now rather than the head's ts_end keeps downtime a visible gap after a restart.
 func NewBatcher(cfg Config, head *Head, now Now) (*Batcher, error) {
 	if err := cfg.Validate(); err != nil {
 		return nil, err
@@ -111,8 +105,6 @@ func NewBatcher(cfg Config, head *Head, now Now) (*Batcher, error) {
 	return b, nil
 }
 
-// Add takes one line. It returns a batch when the open window had expired or the line doesn't
-// fit under the cap; the line then opens the next window. A rejected line changes nothing.
 func (b *Batcher) Add(l Line, now Now) (*Batch, error) {
 	if err := b.checkLine(l); err != nil {
 		return nil, err
@@ -124,8 +116,6 @@ func (b *Batcher) Add(l Line, now Now) (*Batch, error) {
 	return b.add(l, e, size, now)
 }
 
-// AddRejected covers a line whose event was refused (IsRejectable) with a replacement event:
-// the reason and the original text's length and sha2-256, but not the text itself.
 func (b *Batcher) AddRejected(l Line, reason string, now Now) (*Batch, error) {
 	if err := b.checkLine(l); err != nil {
 		return nil, err
@@ -196,8 +186,6 @@ func (b *Batcher) add(l Line, e event.Event, size int, now Now) (*Batch, error) 
 	return sealed, nil
 }
 
-// Tick seals the open window once it has lasted cfg.Window, or an empty batch once nothing has
-// been sealed for cfg.Idle.
 func (b *Batcher) Tick(now Now) (*Batch, error) {
 	if b.awaiting {
 		return nil, ErrUncommitted
@@ -214,8 +202,6 @@ func (b *Batcher) Tick(now Now) (*Batch, error) {
 	return nil, nil
 }
 
-// Commit records the block CID of the batch last returned, once the shell has signed, stored
-// and durably saved it as the head.
 func (b *Batcher) Commit(c cid.Cid) error {
 	if !b.awaiting {
 		return ErrNothingToCommit
@@ -231,8 +217,6 @@ func (b *Batcher) expired(now Now) bool {
 	return now.Elapsed-b.start.Elapsed >= int64(b.cfg.Window)
 }
 
-// fits reports whether the open batch plus l stays under the cap once signed. The header is
-// encoded exactly (it is small); events are summed from their sizes measured on arrival.
 func (b *Batcher) fits(l Line, size int) (bool, error) {
 	cursor := maps.Clone(b.segs)
 	cursor[l.Source] = extend(slices.Clone(cursor[l.Source]), l)
@@ -295,8 +279,7 @@ func (b *Batcher) build(start, end Now, events []event.Event, cursor map[string]
 	}
 }
 
-// checkSize is the exact check behind the running estimate. The estimate is an upper bound, so
-// this failing means a bug, not a large batch.
+// The running estimate is an upper bound, so failing here means a bug, not a large batch.
 func (b *Batcher) checkSize(batch Batch) error {
 	data, err := EncodeUnsigned(batch)
 	if err != nil {
@@ -308,8 +291,6 @@ func (b *Batcher) checkSize(batch Batch) error {
 	return nil
 }
 
-// extend adds l to a source's segments: it continues the last segment when l is the next line
-// of the same file, and otherwise starts a new one (a rotation, or a gap made visible).
 func extend(segs []Segment, l Line) []Segment {
 	if n := len(segs); n > 0 && sameFile(segs[n-1].File, l.File) && segs[n-1].To == l.From {
 		segs[n-1].To = l.To

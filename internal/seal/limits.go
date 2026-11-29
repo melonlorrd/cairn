@@ -109,8 +109,6 @@ func worstCaseEventBytes(c Config) int {
 	return maxEscape * content
 }
 
-// prepareEvent enforces the per-event limits once, when a line arrives, and returns the event's
-// encoded size so the batcher never has to re-encode a pending batch to measure it.
 func prepareEvent(e event.Event, c Config) (event.Event, int, error) {
 	if err := validateEvent(e); err != nil {
 		return event.Event{}, 0, err
@@ -148,10 +146,6 @@ func prepareEvent(e event.Event, c Config) (event.Event, int, error) {
 
 var tiers = []Priority{PriorityCritical, PriorityNormal, PriorityLow}
 
-// fitFields caps each value at perValue, then spends the total budget tier by tier: critical
-// fields first, then normal, then low. Within a tier the budget is shared fairly: short values
-// are never cut and the longest shrink to the same length. A tier the budget doesn't reach is
-// cut to just the marker. The result depends only on lengths and priorities, never on map order.
 func fitFields(fields map[string]string, priority map[string]Priority, perValue, total int) map[string]string {
 	if len(fields) == 0 {
 		return fields
@@ -181,8 +175,6 @@ func fitFields(fields map[string]string, priority map[string]Priority, perValue,
 	return out
 }
 
-// waterLevel returns a length L with sum(min(l, L)) <= total, keeping every value that fits its
-// fair share whole.
 func waterLevel(lengths []int, total int) int {
 	sorted := slices.Sorted(slices.Values(lengths))
 	remaining := total
@@ -196,7 +188,6 @@ func waterLevel(lengths []int, total int) int {
 	return math.MaxInt
 }
 
-// elide keeps the first and last limit/2 bytes of s, cut on UTF-8 character boundaries.
 // Keeping the tail defeats padding a line so its payload falls past a head-only cut.
 func elide(s string, limit int) string {
 	if len(s) <= limit {

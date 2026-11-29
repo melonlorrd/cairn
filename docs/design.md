@@ -69,6 +69,11 @@ internal/seal/
   batcher_test.go         windows, size cap, commit order, cursor, idle, restart, clock jumps
   headfile_test.go        parse rules; write/read/init against a temp dir
   testdata/               golden batch bytes, CID and signature; checked against kubo by checks.interop
+internal/sealer/
+  core.go          core   checkHead (re-hash, decode, seq, signature of the head block), backoff
+  sealer_shell.go  shell  Open (resume from head), Run (lines/ticks -> batches), commit order, retry
+  lock_shell.go    shell  Lock: flock on <state dir>/lock
+  sealer_test.go          fake store/head/clock: startup refusals, order, retry, crash points
 internal/verify/
   sig.go           core   CheckSig(batch, expected node ID)
   chain.go         core   Start, Step (one block per call), Summary, Checkpoint

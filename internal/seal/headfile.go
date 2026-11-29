@@ -14,8 +14,7 @@ var ErrCorruptHead = errors.New("corrupt head file")
 
 const headFileVersion = 1
 
-// HeadRef is what the head file records: the newest committed batch, or Seq -1 for a chain that
-// `cairn init` created but nothing has been sealed into yet.
+// Seq -1: `cairn init` created the chain and nothing has been sealed yet.
 type HeadRef struct {
 	Seq int64
 	CID cid.Cid

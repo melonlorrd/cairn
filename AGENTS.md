@@ -17,12 +17,14 @@ I'm using this project to learn AI-driven development. I make the design decisio
 - I give the test cases, or approve your list, before you implement. Don't add cases that silently change the spec; propose them.
 - For tier-1 code, show that each test can fail: break the code on purpose, confirm the test goes red, then restore it.
 - When breaking code to show a test can fail, confirm the break applied and compiles, and that the failure is the intended test, not a build error.
+- Write the test file before the implementation, even for shell code; a stub run that goes red is the first check.
 - A change is done when `nix flake check` passes, not when you say so.
 
 ### Implementing
 - One concern per change, a few hundred lines at most. If a task is bigger, split it and tell me the split.
 - Stay inside the agreed plan. Don't touch unrelated code, add dependencies or refactor in passing; mention it instead.
 - If you go round in circles (same failure twice), stop and tell me what you've tried.
+- Before reporting a change, reread every comment you added; delete any that restates the code, keep only the why.
 - After each change, give me: the files touched, then a section-by-section walkthrough of your reasoning (what each part does, why, and the alternatives you rejected), ending with the assumptions and risks you're least sure of.
 
 ### Review tiers
