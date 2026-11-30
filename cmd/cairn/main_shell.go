@@ -17,6 +17,8 @@ func main() {
 		o = runInit(p.config, p.explicit, environ())
 	case "verify":
 		o = runVerify(p, environ())
+	case "run":
+		o = runCmd(p, environ())
 	}
 	code := o.code
 	if _, err := os.Stdout.WriteString(o.stdout); err != nil {

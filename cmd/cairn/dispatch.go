@@ -36,11 +36,12 @@ const usage = `Usage: cairn <command> [flags]
 
 Commands:
   init      create the node key and an empty chain in the state directory
+  run       seal the configured logs until stopped (SIGTERM or SIGINT)
   verify    walk the chain from its head and check every batch
   version   print the cairn version
   help      show this help
 
-Flags for init:
+Flags for init and run:
   --config PATH   configuration file (default /etc/cairn/cairn.yaml)
 
 Flags for verify:
@@ -67,6 +68,8 @@ func dispatch(args []string, version string) plan {
 		return parseInit(args[1:])
 	case "verify":
 		return parseVerify(args[1:])
+	case "run":
+		return parseRun(args[1:])
 	default:
 		return plan{out: outcome{stderr: fmt.Sprintf("cairn: unknown command %q\n%s", args[0], usage), code: 2}}
 	}
@@ -86,6 +89,14 @@ func parseInit(args []string) plan {
 	explicit := false
 	fs.Visit(func(f *flag.Flag) { explicit = explicit || f.Name == "config" })
 	return plan{cmd: "init", config: *path, explicit: explicit}
+}
+
+func parseRun(args []string) plan {
+	p := parseInit(args)
+	if p.cmd == "init" {
+		p.cmd = "run"
+	}
+	return p
 }
 
 func parseVerify(args []string) plan {
