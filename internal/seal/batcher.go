@@ -220,7 +220,7 @@ func (b *Batcher) expired(now Now) bool {
 func (b *Batcher) fits(l Line, size int) (bool, error) {
 	cursor := maps.Clone(b.segs)
 	cursor[l.Source] = extend(slices.Clone(cursor[l.Source]), l)
-	header, err := EncodeUnsigned(b.build(b.start, b.start, nil, cursor))
+	header, err := EncodeUnsigned(b.build(b.start, b.start, nil, b.withAllSources(cursor)))
 	if err != nil {
 		return false, err
 	}
@@ -230,7 +230,7 @@ func (b *Batcher) fits(l Line, size int) (bool, error) {
 }
 
 func (b *Batcher) seal(now Now) (*Batch, error) {
-	batch := b.build(b.start, now, b.events, b.segs)
+	batch := b.build(b.start, now, b.events, b.withAllSources(b.segs))
 	if err := b.checkSize(batch); err != nil {
 		return nil, err
 	}
@@ -240,14 +240,7 @@ func (b *Batcher) seal(now Now) (*Batch, error) {
 }
 
 func (b *Batcher) sealIdle(now Now) (*Batch, error) {
-	var cursor map[string][]Segment
-	if len(b.pos) > 0 {
-		cursor = make(map[string][]Segment, len(b.pos))
-		for src, p := range b.pos {
-			cursor[src] = []Segment{{File: p.file, From: p.off, To: p.off}}
-		}
-	}
-	batch := b.build(b.lastEnd, now, nil, cursor)
+	batch := b.build(b.lastEnd, now, nil, b.withAllSources(nil))
 	if err := b.checkSize(batch); err != nil {
 		return nil, err
 	}
@@ -301,4 +294,19 @@ func extend(segs []Segment, l Line) []Segment {
 
 func sameFile(a, b FileID) bool {
 	return a.Dev == b.Dev && a.Ino == b.Ino && bytes.Equal(a.Fingerprint, b.Fingerprint)
+}
+
+// Every known source is in every batch, as an empty range when it had no lines, so a restart
+// from any head resumes every source; otherwise a source missing from the head would start over.
+func (b *Batcher) withAllSources(cursor map[string][]Segment) map[string][]Segment {
+	out := maps.Clone(cursor)
+	if out == nil {
+		out = make(map[string][]Segment, len(b.pos))
+	}
+	for src, p := range b.pos {
+		if _, ok := out[src]; !ok {
+			out[src] = []Segment{{File: p.file, From: p.off, To: p.off}}
+		}
+	}
+	return out
 }

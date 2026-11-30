@@ -9,6 +9,21 @@ Newest first. One entry per design decision or non-trivial fix.
 - **Why / what forced it:**
 -->
 
+## 2026-11-30: Collector loop, bounded polls, cursor handover, every source in every batch
+- **Decided:**
+  - **Loop:** the collector loop lives in `internal/collect` (a shell `Run` that polls every 250ms, parses each line and sends it to the sealer); the CLI only starts it.
+  - **Bounded polls:** each `Poll` reads at most a fixed amount (1 MiB); the rest is read on the next poll. With the blocking send to the sealer, memory stays bounded however far behind the collector is.
+  - **Cursor handover:** the starting cursor comes from the sealer, which has already re-hashed, decoded and signature-checked the head batch.
+  - **Every batch carries every known source's position:** a source with no lines in a batch gets an empty range at its current position.
+  - **Traditional timestamps are read as UTC** (reverses "the host's local zone" in the parsing entry). `cairnd` warns at startup when the host's zone isn't UTC.
+- **Alternatives:**
+  - The host's local zone: right on non-UTC hosts; identical on UTC hosts, which most servers are.
+  - The loop in the CLI: logic in command wiring.
+  - Reading to end of file per poll: after a long store outage, one poll could load hundreds of MB.
+  - The collector reading the head itself: a second, unchecked path.
+  - Cursors only for sources with lines in the batch: harmless with one source, but with two, a head batch holding only source B's lines has no position for A, so a restart would re-seal A's whole file. The batcher has the same blind spot.
+- **Why / what forced it:** Resume must be exactly-once for every source, not only for the one that happened to be in the head batch; fixed before M2 adds a second source. Costs about 150 bytes per extra source per batch.
+
 ## 2026-11-30: Parsing, escaping and redaction of auth.log lines
 - **Decided:**
   - **Timestamps:** RFC 3339 (Debian 13, Fedora) as is. The traditional `Nov 29 15:34:22` takes the host's local zone and the current year, minus one if that puts the line more than a day in the future. Unparseable means the arrival time, with the original text kept in `raw`.

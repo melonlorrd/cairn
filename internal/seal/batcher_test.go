@@ -445,3 +445,81 @@ func sha256Hex(s string) string {
 	sum := sha256.Sum256([]byte(s))
 	return hex.EncodeToString(sum[:])
 }
+
+func from(src string, l Line) Line {
+	l.Source = src
+	l.Event.Source = src
+	return l
+}
+
+func TestBatcherCarriesEverySource(t *testing.T) {
+	b := newBatcher(t, DefaultConfig(), nil, at(0))
+	mustAdd(t, b, from("auth", line(fileA, 0, "a1", at(1))), at(1))
+	mustAdd(t, b, from("syslog", line(fileB, 0, "s1", at(1))), at(1))
+	first := mustTick(t, b, at(11))
+	mustCommit(t, b, blockCID(t, "batch 0"))
+
+	mustAdd(t, b, from("syslog", line(fileB, 3, "s2", at(12))), at(12))
+	second := mustTick(t, b, at(22))
+	want := []Segment{{File: fileA, From: first.Cursor["auth"][0].To, To: first.Cursor["auth"][0].To}}
+	if !segmentsEqual(second.Cursor["auth"], want) {
+		t.Errorf("batch with only syslog lines: auth cursor %+v, want an empty range at auth's position %+v", second.Cursor["auth"], want)
+	}
+
+	t.Run("restart from a head without lines for auth still knows auth", func(t *testing.T) {
+		head := &Head{Seq: second.Seq, CID: blockCID(t, "batch 1"), Cursor: second.Cursor}
+		r := newBatcher(t, DefaultConfig(), head, at(100))
+		idle := mustTick(t, r, at(160))
+		if !segmentsEqual(idle.Cursor["auth"], want) {
+			t.Errorf("after restart auth cursor %+v, want %+v", idle.Cursor["auth"], want)
+		}
+	})
+}
+
+func TestBatcherManySourcesStayUnderCap(t *testing.T) {
+	cfg := DefaultConfig()
+	cfg.MaxBytes = worstCaseEventBytes(cfg) + headroom
+	key := testKey(t, 1)
+	b := newBatcher(t, cfg, nil, at(0))
+	for i := range 50 {
+		mustAdd(t, b, from(fmt.Sprintf("src-%02d", i), line(fileB, 0, "x", at(1))), at(1))
+	}
+	if mustTick(t, b, at(12)) == nil {
+		t.Fatal("setup batch not sealed")
+	}
+	mustCommit(t, b, blockCID(t, "setup"))
+
+	var sealed []*Batch
+	var off int64
+	for i := range 4000 {
+		l := line(fileA, off, fmt.Sprintf("%04d", i), at(1))
+		off = l.To
+		got, err := b.Add(l, at(13))
+		if errors.Is(err, ErrUncommitted) {
+			mustCommit(t, b, blockCID(t, fmt.Sprint("pending ", i)))
+			got, err = b.Add(l, at(13))
+		}
+		if err != nil {
+			t.Fatalf("Add: %v", err)
+		}
+		if got != nil {
+			sealed = append(sealed, got)
+			mustCommit(t, b, blockCID(t, fmt.Sprint(len(sealed))))
+		}
+	}
+	if len(sealed) == 0 {
+		t.Fatal("no batch reached the cap")
+	}
+	for i, s := range sealed {
+		if len(s.Cursor) != 51 {
+			t.Errorf("batch %d carries %d sources, want 51", i, len(s.Cursor))
+		}
+		signed, err := Sign(*s, key)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if data := mustEncode(t, signed); len(data) > cfg.MaxBytes {
+			t.Errorf("batch %d is %d bytes, cap %d", i, len(data), cfg.MaxBytes)
+		}
+	}
+}
