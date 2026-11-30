@@ -191,7 +191,10 @@ func (t *Tailer) checkPath() (rotated, truncated bool, err error) {
 	if err != nil {
 		return false, false, fmt.Errorf("stat %s: %w", t.src.Path, err)
 	}
-	dev, ino := devIno(fi)
+	dev, ino, err := devIno(fi)
+	if err != nil {
+		return false, false, err
+	}
 	if dev != t.cur.id.Dev || ino != t.cur.id.Ino {
 		return true, false, nil
 	}
@@ -272,7 +275,10 @@ func fileID(f *os.File, maxLine int) (seal.FileID, error) {
 	if err != nil {
 		return seal.FileID{}, err
 	}
-	dev, ino := devIno(fi)
+	dev, ino, err := devIno(fi)
+	if err != nil {
+		return seal.FileID{}, err
+	}
 	return seal.FileID{Dev: dev, Ino: ino, Fingerprint: fp}, nil
 }
 
@@ -289,7 +295,10 @@ func headFingerprint(f *os.File, maxLine int) ([]byte, int, error) {
 	return fp, bytes.IndexByte(head[:n], '\n') + 1, nil
 }
 
-func devIno(fi os.FileInfo) (uint64, uint64) {
-	st := fi.Sys().(*syscall.Stat_t)
-	return uint64(st.Dev), uint64(st.Ino)
+func devIno(fi os.FileInfo) (uint64, uint64, error) {
+	st, ok := fi.Sys().(*syscall.Stat_t)
+	if !ok {
+		return 0, 0, fmt.Errorf("%s: no device and inode on this platform", fi.Name())
+	}
+	return uint64(st.Dev), uint64(st.Ino), nil
 }

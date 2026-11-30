@@ -14,9 +14,11 @@ Early development, milestone **M1** (single node). Not usable as a SIEM yet.
 
 | Done | Not yet |
 |---|---|
-| Canonical batch format, signing, kubo interop check | IPFS store (step 5) |
-| `verify`: catches edits, deletions, reordering, `seq` gaps, bad signatures, non-canonical encoding, forged chains, truncation against checkpoints | auth.log collector and redaction (step 6) |
+| Canonical batch format, signing, kubo interop check | auth.log parsing, escaping and redaction (step 6b) |
+| `verify`: catches edits, deletions, reordering, `seq` gaps, bad signatures, non-canonical encoding, forged chains, truncation against checkpoints | Wiring the collector into the sealer (step 6c) |
 | Sealer: batching, size and field limits, head file, crash-safe commit order, boot clock | `cairnd`, `cairn init`, `cairn verify` CLI (step 7) |
+| Block store (IPFS-format blocks as files, pins; read by stock kubo in a check) | |
+| auth.log tailer: rotation, copytruncate, resume from the sealed cursor | |
 
 The full roadmap (M1–M5) is in [`docs/design.md`](docs/design.md#roadmap).
 
@@ -49,6 +51,9 @@ What to run when, and how the Linux VM works: [`docs/testing.md`](docs/testing.m
 | `internal/seal` | Batch format, signing, size limits, the batcher, the head file |
 | `internal/sealer` | The sealing loop: startup checks, commit order, retries, lock, clocks |
 | `internal/verify` | Chain verification |
+| `internal/store` | Block store and pin set |
+| `internal/collect` | The auth.log tailer (parsing and redaction to come) |
+| `internal/atomicfile` | Crash-safe file replacement, shared by the head file and the store |
 | `deploy/` | vfkit-nix VM definitions (later: the systemd unit and the multi-node demo) |
 | `docs/` | Design, decisions, testing |
 

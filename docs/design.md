@@ -18,7 +18,7 @@ flowchart TD
     A3[k8s audit log] --> C
     C[Collector<br/>tail + normalize] --> S[Sealer<br/>batch + hash-chain]
     C --> D[Detector<br/>YAML rules]
-    S --> I[(IPFS node<br/>embedded Kubo)]
+    S --> I[(Block store<br/>IPFS-format blocks)]
     S --> X[(SQLite index)]
     S --> P{{libp2p pubsub}}
     D --> R[Responder<br/>evidence + actions]
@@ -31,7 +31,7 @@ flowchart TD
 |---|---|---|
 | Collector | `internal/collect` | One goroutine per source. Tails, parses, redacts, emits `event.Event`. |
 | Sealer | `internal/seal` | Batches events, links each batch to the previous CID, writes to IPFS, updates the head. |
-| Store | `internal/store` | Thin wrapper over embedded IPFS (add, get, pin, IPNS publish). |
+| Store | `internal/store` | IPFS-format blocks as plain files under the state dir (put, get, pin). Peer exchange comes with the mesh in M3. |
 | Index | `internal/index` | SQLite. Events + batch CID for fast queries. Never the source of truth. |
 | Detector | `internal/detect` | Loads YAML rules, evaluates sliding-window conditions. |
 | Responder | `internal/respond` | Evidence bundles, actions, notifications. |
@@ -82,6 +82,13 @@ internal/collect/
   core_test.go            line splitting edges; resume: same file, rotated, gone, reused inode, shrunk
   tailer_shell.go  shell  OpenTailer (resume from the cursor), Poll: read new lines, follow rename rotation and copytruncate
   tailer_test.go          real files in a temp dir: appends, partial lines, rotation, truncate, resume, late path
+  parse.go         core   ParseLine: syslog header (RFC 3339 or traditional stamp), sshd and sudo patterns
+  parse_test.go           timestamps, header, each pattern, injection, unparsed, hostile input
+  escape.go        core   escapeLine: \xNN for invalid bytes and \\ for backslashes, only in invalid lines
+  redact.go        core   redact: secret patterns in raw and every field (tier 1)
+  schema.go        core   AuthPriority: the auth source's field priorities
+  escape_test.go          valid lines untouched; escaping reversible over random bytes
+  redact_test.go          one case per pattern, false positives, no hash of the unredacted line
 internal/store/
   core.go          core   blockKey (base32 of the full CID), shard (two characters before the last)
   store_shell.go   shell  Open, Put (block, then pin), Get (absent -> ErrMissingBlock), Pinned, Unpin
@@ -108,7 +115,7 @@ docs/                     design.md (this file), log.md (decisions)
 
 ## Hash chain
 
-Each batch stores the CID of the previous batch. The newest batch CID is the **head**, published via IPNS and pubsub.
+Each batch stores the CID of the previous batch. The newest batch CID is the **head**. In M1 it lives only in the local head file; from M3 it is published to peers (`cairn/heads` pubsub, and IPNS if M3's design keeps it).
 
 Batch format (DAG-JSON). The codec sorts map keys by their UTF-8 bytes and strips whitespace, so struct field order never reaches the encoded bytes. The example below is shown in that encoded order:
 
@@ -174,7 +181,7 @@ Batch format (DAG-JSON). The codec sorts map keys by their UTF-8 bytes and strip
 3. **`seq` increases by exactly 1.** Gaps fail verification.
 4. **Canonical encoding only** via `seal.Encode()`. Hand-marshalled JSON gives a different CID.
 5. **The index is derived.** Everything in SQLite is rebuildable with `cairn reindex`.
-6. **Head goes off-box.** Every head update is published to IPNS and `cairn/heads`.
+6. **Head goes off-box** (from M3). Every head update is published to peers on `cairn/heads`; whether IPNS is used too is decided in M3. A single M1 node has no off-box copy (see `docs/log.md`).
 7. **No secrets in events or bundles.** Redaction runs in `internal/collect/redact.go` before sealing.
 
 ### Verification
@@ -266,7 +273,7 @@ Open for M3: the fetch timeout, how operators clear a freeze, and length-prefixi
 
 ## Stack and conventions
 
-- Go 1.27, module path `melonlorrd/cairn`. Embedded Kubo/boxo, go-libp2p-pubsub, go-systemd sdjournal, `modernc.org/sqlite` (no CGO), `go.yaml.in/yaml/v3`, `log/slog`. File tailing and the CLI use the stdlib only (own tailer; `flag`, no cobra).
+- Go 1.27, module path `melonlorrd/cairn`. Blocks are stored with the stdlib (no Kubo, no boxo); go-libp2p (keys now, pubsub in M3), `modernc.org/sqlite` (no CGO), `go.yaml.in/yaml/v3`, `log/slog`. File tailing and the CLI use the stdlib only (own tailer; `flag`, no cobra). A journald source is undecided: go-systemd's `sdjournal` needs CGO, which the rules forbid.
 - Tooling lives in `flake.nix` (no Makefile). `nix develop` (or direnv) gives the dev shell; `nix build` builds; `nix flake check` runs the tests (`-race`), lint (also type-checked for Linux), the build and the kubo interop check; `nix run .#test-linux` runs the tests on Linux (a vfkit-nix VM on Apple Silicon, natively on a Linux host). A change is done when `nix flake check` passes, and `nix run .#test-linux` too if it touches Linux-specific code (see `docs/testing.md`). Planned: `nix run .#demo` and `nix run .#e2e` on multiple nodes, as vfkit-nix fleets on a Mac and docker compose on a Linux host, with the scenarios written once.
 - **Functional core, imperative shell.** Decisions (parsing, redaction, batching, encoding, CIDs, verification, rule evaluation) are pure functions over values: no I/O, no clock, no randomness, no globals. The shell (files, IPFS, network, `time.Now`, signals) gathers inputs, calls the core and performs the effects the core asks for. Core code is tested with plain values, without mocks.
 - No comments that restate the code. Names and structure carry the meaning; a comment is only for a *why* the code can't show (a non-obvious constraint, a spec reference, a rejected alternative).

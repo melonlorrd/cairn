@@ -9,6 +9,26 @@ Newest first. One entry per design decision or non-trivial fix.
 - **Why / what forced it:**
 -->
 
+## 2026-11-30: Parsing, escaping and redaction of auth.log lines
+- **Decided:**
+  - **Timestamps:** RFC 3339 (Debian 13, Fedora) as is. The traditional `Nov 29 15:34:22` takes the host's local zone and the current year, minus one if that puts the line more than a day in the future. Unparseable means the arrival time, with the original text kept in `raw`.
+  - **Header:** parsed on every line (host into `Event.Host`, program and PID into `fields`).
+  - **Patterns in M1:** `ssh_fail`, `ssh_accept`, `ssh_invalid_user`, `sudo_command`, `sudo_fail`; everything else is `unparsed`.
+  - **Escaping:** only lines with invalid UTF-8 are escaped: invalid bytes become `\xNN` and, in those lines only, `\` becomes `\\`, marked by `cairn.escaped`. Valid lines stay byte-exact; escaped lines are exactly reversible.
+  - **Usernames** are kept as logged, including invalid ones, even though a password typed into the username prompt can't be told apart from a username.
+  - **Secret patterns** in `raw` and every field (password flags and assignments, `Authorization` headers, AWS access key IDs, private-key blocks, passwords in URLs) become `[cairn: redacted <kind>]`, listed in `cairn.redacted`. No hash of the unredacted line is kept anywhere, because short secrets can be brute-forced from a hash.
+  - **Priorities for `auth`:** critical `user`, `src_ip`, `command`, `target_user`; normal `port`, `method`, `tty`, `pwd`, `program`, `attempts`, `invalid_user`; low `pid`.
+  - **Reserved field names by owner:** `seal` keeps `cairn.raw_len`, `cairn.raw_sha256` and `cairn.rejected` and still rejects them from collectors; collectors may set exactly `cairn.escaped` and `cairn.redacted`.
+- **Alternatives:**
+  - Plain names (`escaped`, `redacted`) for the collector's flags: could collide with a parser's own fields.
+  - Always the arrival time: history read on first start would all be stamped "now".
+  - Always escaping `\`: valid lines would no longer match the file.
+  - Escaping only invalid bytes: escaped lines become ambiguous.
+  - Hashing invalid usernames: protects a mistyped password but destroys attacker usernames as evidence.
+  - No pattern redaction in M1.
+- **Why / what forced it:** Design invariant 7 (no secrets in events) has to hold before sealing, since sealed batches can't be changed. The realistic leak in auth.log is secrets inside sudo commands. Attacker usernames (`admin`, `oracle`) are evidence worth more than the rare mistyped password.
+- **Known gap:** a password typed as a username is sealed in the clear.
+
 ## 2026-11-29: Collector tails auth.log files; rotation and resume rules
 - **Decided:**
   - **Source:** M1 reads `/var/log/auth.log`, which needs rsyslog. Debian 12+ and Fedora log authentication to journald only, so rsyslog is a stated requirement and the test VM installs it. A journald source comes later.

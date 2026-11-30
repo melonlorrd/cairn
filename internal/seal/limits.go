@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"maps"
 	"math"
 	"slices"
 	"strconv"
@@ -35,6 +36,10 @@ const (
 	maxKeyLen      = 64
 	maxShortString = 256
 )
+
+// The cairn. names a collector may set; all others are the sealer's own (raw_len, raw_sha256,
+// rejected) and are refused, so a parser can't fake a truncation or rejection record.
+var collectorFlags = map[string]bool{reservedPrefix + "escaped": true, reservedPrefix + "redacted": true}
 
 var (
 	ErrBadConfig     = errors.New("invalid sealer config")
@@ -113,17 +118,29 @@ func prepareEvent(e event.Event, c Config) (event.Event, int, error) {
 	if err := validateEvent(e); err != nil {
 		return event.Event{}, 0, err
 	}
-	if len(e.Fields) > c.MaxFields {
-		return event.Event{}, 0, fmt.Errorf("%w: %d, limit %d", ErrTooManyFields, len(e.Fields), c.MaxFields)
-	}
-	for k := range e.Fields {
-		if strings.HasPrefix(k, reservedPrefix) {
+	parsed, flags := map[string]string{}, map[string]string{}
+	for k, v := range e.Fields {
+		switch {
+		case collectorFlags[k]:
+			flags[k] = v
+		case strings.HasPrefix(k, reservedPrefix):
 			return event.Event{}, 0, fmt.Errorf("%w: %q", ErrReservedField, k)
+		default:
+			parsed[k] = v
 		}
+	}
+	if len(parsed) > c.MaxFields {
+		return event.Event{}, 0, fmt.Errorf("%w: %d, limit %d", ErrTooManyFields, len(parsed), c.MaxFields)
 	}
 
 	out := e
-	out.Fields = fitFields(e.Fields, c.FieldPriority[e.Source], c.MaxFieldValue, c.MaxFieldsTotal)
+	if len(e.Fields) > 0 {
+		out.Fields = fitFields(parsed, c.FieldPriority[e.Source], c.MaxFieldValue, c.MaxFieldsTotal)
+		if out.Fields == nil {
+			out.Fields = map[string]string{}
+		}
+		maps.Copy(out.Fields, flags)
+	}
 	if len(e.Raw) > c.MaxRaw {
 		out.Raw = elide(e.Raw, c.MaxRaw)
 		if out.Fields == nil {

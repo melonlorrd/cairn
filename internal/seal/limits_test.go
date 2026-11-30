@@ -159,6 +159,33 @@ func TestFieldLimits(t *testing.T) {
 			t.Errorf("err = %v, want %v", err, ErrReservedField)
 		}
 	})
+	t.Run("collector flags allowed", func(t *testing.T) {
+		e := baseEvent()
+		e.Fields["cairn.escaped"] = "true"
+		e.Fields["cairn.redacted"] = "password-flag"
+		got := mustPrepare(t, e, c)
+		if got.Fields["cairn.escaped"] != "true" || got.Fields["cairn.redacted"] != "password-flag" {
+			t.Errorf("collector flags lost: %v", got.Fields)
+		}
+	})
+	t.Run("sealer-owned names still rejected", func(t *testing.T) {
+		for _, k := range []string{"cairn.raw_sha256", "cairn.rejected", "cairn.other"} {
+			e := baseEvent()
+			e.Fields[k] = "x"
+			if _, _, err := prepareEvent(e, c); !errors.Is(err, ErrReservedField) {
+				t.Errorf("%s: err = %v, want %v", k, err, ErrReservedField)
+			}
+		}
+	})
+	t.Run("collector flags survive a tight budget", func(t *testing.T) {
+		e := baseEvent()
+		tight := c
+		tight.FieldPriority = map[string]map[string]Priority{"auth": {"a": PriorityCritical, "b": PriorityCritical, "c": PriorityCritical}}
+		e.Fields = map[string]string{"cairn.redacted": "password-flag", "a": big(6000, "a"), "b": big(6000, "b"), "c": big(6000, "c")}
+		if got := mustPrepare(t, e, tight); got.Fields["cairn.redacted"] != "password-flag" {
+			t.Errorf("cairn.redacted = %q after the budget cut", got.Fields["cairn.redacted"])
+		}
+	})
 	t.Run("value over per-value limit is cut", func(t *testing.T) {
 		e := baseEvent()
 		e.Fields["command"] = big(5000, "c") + "|sh"
