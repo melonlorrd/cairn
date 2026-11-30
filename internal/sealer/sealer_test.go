@@ -576,3 +576,41 @@ func TestCrashPoints(t *testing.T) {
 		})
 	}
 }
+
+func TestCursorHandover(t *testing.T) {
+	key := testKey(t, 1)
+	d, clk := newDisk(), &clock{}
+	s, err := Open(context.Background(), testConfig(), key, deps(d, clk))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if c := s.Cursor("auth"); c != nil {
+		t.Errorf("empty chain cursor %+v, want nil", c)
+	}
+
+	ss := start(t, d, clk, key)
+	lines := logLines(3)
+	ss.feed(lines, 0)
+	_ = ss.stop()
+
+	s, err = Open(context.Background(), testConfig(), key, deps(d, clk))
+	if err != nil {
+		t.Fatal(err)
+	}
+	c := s.Cursor("auth")
+	if c == nil || c.To != lines[2].To || c.File.Ino != file.Ino {
+		t.Errorf("cursor %+v, want the last segment ending at %d", c, lines[2].To)
+	}
+	if s.Cursor("syslog") != nil {
+		t.Error("unknown source has a cursor")
+	}
+}
+
+func TestCursorIsTheLastSegment(t *testing.T) {
+	old := seal.Segment{File: seal.FileID{Dev: 1, Ino: 1}, From: 900, To: 1000}
+	current := seal.Segment{File: seal.FileID{Dev: 1, Ino: 2}, From: 0, To: 40}
+	s := &Sealer{cursor: map[string][]seal.Segment{"auth": {old, current}}}
+	if got := s.Cursor("auth"); got == nil || got.File.Ino != current.File.Ino || got.From != current.From || got.To != current.To {
+		t.Errorf("Cursor = %+v, want the segment of the current file %+v", got, current)
+	}
+}

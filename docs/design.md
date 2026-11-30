@@ -71,7 +71,7 @@ internal/seal/
   testdata/               golden batch bytes, CID and signature; checked against kubo by checks.interop
 internal/sealer/
   core.go          core   checkHead (re-hash, decode, seq, signature of the head block), backoff
-  sealer_shell.go  shell  Open (resume from head), Run (lines/ticks -> batches), commit order, retry
+  sealer_shell.go  shell  Open (resume from head), Run (lines/ticks -> batches), commit order, retry; Cursor for the collector
   lock_shell.go    shell  Lock: flock on <state dir>/lock
   clock_linux_shell.go shell NewClock: CLOCK_BOOTTIME + boot_id; falls back (with a warning) if unreadable
   clock_other_shell.go shell NewClock off Linux: Go monotonic clock, no boot id
@@ -89,6 +89,8 @@ internal/collect/
   schema.go        core   AuthPriority: the auth source's field priorities
   escape_test.go          valid lines untouched; escaping reversible over random bytes
   redact_test.go          one case per pattern, false positives, no hash of the unredacted line
+  run_shell.go     shell  Run: on each tick poll (at most 1 MiB), parse in UTC, send to the sealer; blocks with it
+  run_test.go             parsed lines, no reading while blocked, cancel, read errors, UTC stamps
 internal/store/
   core.go          core   blockKey (base32 of the full CID), shard (two characters before the last)
   store_shell.go   shell  Open, Put (block, then pin), Get (absent -> ErrMissingBlock), Pinned, Unpin

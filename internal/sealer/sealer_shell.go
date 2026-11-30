@@ -41,9 +41,21 @@ type Deps struct {
 }
 
 type Sealer struct {
-	d   Deps
-	key crypto.PrivKey
-	b   *seal.Batcher
+	d      Deps
+	key    crypto.PrivKey
+	b      *seal.Batcher
+	cursor map[string][]seal.Segment
+}
+
+// Cursor is where a collector resumes: the last segment for source in the head batch, which Open
+// has already re-hashed and signature-checked. Nil for an empty chain or an unknown source.
+func (s *Sealer) Cursor(source string) *seal.Segment {
+	segs := s.cursor[source]
+	if len(segs) == 0 {
+		return nil
+	}
+	last := segs[len(segs)-1]
+	return &last
 }
 
 func Open(ctx context.Context, cfg seal.Config, key crypto.PrivKey, d Deps) (*Sealer, error) {
@@ -69,6 +81,7 @@ func Open(ctx context.Context, cfg seal.Config, key crypto.PrivKey, d Deps) (*Se
 		if head, err = checkHead(ref, data, self); err != nil {
 			return nil, err
 		}
+		s.cursor = head.Cursor
 		s.publish(ctx, ref)
 	}
 	if s.b, err = seal.NewBatcher(cfg, head, d.Clock()); err != nil {
