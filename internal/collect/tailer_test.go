@@ -2,6 +2,7 @@ package collect
 
 import (
 	"bytes"
+	"fmt"
 	"io"
 	"log/slog"
 	"os"
@@ -233,4 +234,80 @@ func TestPathAppearsLate(t *testing.T) {
 	if len(got) == 1 && got[0].From != 0 {
 		t.Errorf("from %d, want 0", got[0].From)
 	}
+}
+
+func numbered(from, minBytes int) (string, int) {
+	var sb strings.Builder
+	n := from
+	for sb.Len() < minBytes {
+		fmt.Fprintf(&sb, "line %06d %s\n", n, strings.Repeat("x", n%300))
+		n++
+	}
+	return sb.String(), n
+}
+
+func checkSequence(t *testing.T, lines []Line, from, to int) {
+	t.Helper()
+	if len(lines) != to-from {
+		t.Fatalf("got %d lines, want %d", len(lines), to-from)
+	}
+	for i, l := range lines {
+		if want := fmt.Sprintf("line %06d ", from+i); !strings.HasPrefix(string(l.Text), want) {
+			t.Fatalf("line %d is %.20q, want prefix %q", i, l.Text, want)
+		}
+		if i > 0 && l.From != lines[i-1].To && l.File.Ino == lines[i-1].File.Ino {
+			t.Fatalf("gap or overlap between line %d (to %d) and %d (from %d)", i-1, lines[i-1].To, i, l.From)
+		}
+	}
+}
+
+func TestPollIsBounded(t *testing.T) {
+	src, f := setup(t)
+	content, n := numbered(0, 5<<20)
+	f.write(content)
+	tl := tail(t, src, nil, nil)
+
+	var all []Line
+	polls := 0
+	for {
+		got := poll(t, tl)
+		if len(got) == 0 {
+			break
+		}
+		polls++
+		var bytes int64
+		for _, l := range got {
+			bytes += l.To - l.From
+		}
+		if bytes > 2<<20 {
+			t.Errorf("poll %d returned %d bytes, want about 1 MiB at most", polls, bytes)
+		}
+		all = append(all, got...)
+	}
+	if polls < 5 {
+		t.Errorf("5 MiB came out in %d polls, want at least 5", polls)
+	}
+	checkSequence(t, all, 0, n)
+}
+
+func TestRotationDrainsALargeOldFile(t *testing.T) {
+	src, f := setup(t)
+	old, n := numbered(0, 3<<20)
+	f.write(old)
+	tl := tail(t, src, nil, nil)
+	all := poll(t, tl)
+	if err := os.Rename(src.Path, src.Rotated[0]); err != nil {
+		t.Fatal(err)
+	}
+	fresh, m := numbered(n, 1000)
+	f.write(fresh)
+
+	for range 100 {
+		got := poll(t, tl)
+		if len(got) == 0 {
+			break
+		}
+		all = append(all, got...)
+	}
+	checkSequence(t, all, 0, m)
 }

@@ -13,6 +13,8 @@ import (
 	"melonlorrd/cairn/internal/seal"
 )
 
+const pollLimit = 1 << 20
+
 type Source struct {
 	Name    string
 	Path    string
@@ -102,9 +104,11 @@ func (t *Tailer) Poll() ([]Line, error) {
 	}
 	switch {
 	case rotated:
-		lines, err := t.read()
-		if err != nil {
-			return nil, err
+		// Switch only once the old file is read to its end; until then the rotation is seen
+		// again on every poll.
+		lines, eof, err := t.read()
+		if err != nil || !eof {
+			return lines, err
 		}
 		return t.switchFiles(lines)
 	case truncated:
@@ -112,10 +116,11 @@ func (t *Tailer) Poll() ([]Line, error) {
 		if err := t.restart(); err != nil {
 			return nil, err
 		}
-		more, err := t.read()
+		more, _, err := t.read()
 		return append(lines, more...), err
 	}
-	return t.read()
+	lines, _, err := t.read()
+	return lines, err
 }
 
 func (t *Tailer) switchFiles(lines []Line) ([]Line, error) {
@@ -144,16 +149,18 @@ func (t *Tailer) openPath() (bool, error) {
 	return true, nil
 }
 
-func (t *Tailer) read() ([]Line, error) {
-	var lines []Line
+// read stops after pollLimit bytes, so one poll never loads an arbitrarily large backlog; eof
+// reports whether the file was read to its end.
+func (t *Tailer) read() (lines []Line, eof bool, err error) {
 	buf := make([]byte, 64<<10)
-	for {
+	for total := 0; total < pollLimit; {
 		n, err := t.cur.f.Read(buf)
+		total += n
 		if n > 0 {
 			t.cur.off += int64(n)
 			if t.cur.id.Fingerprint == nil {
 				if err := t.cur.refreshFingerprint(t.maxLine); err != nil {
-					return nil, err
+					return nil, false, err
 				}
 			}
 			raw, rest := splitLines(append(t.cur.rest, buf[:n]...), t.cur.restAt, t.maxLine)
@@ -164,12 +171,13 @@ func (t *Tailer) read() ([]Line, error) {
 			t.cur.rest = bytes.Clone(rest)
 		}
 		if errors.Is(err, io.EOF) {
-			return lines, nil
+			return lines, true, nil
 		}
 		if err != nil {
-			return nil, fmt.Errorf("read %s: %w", t.src.Name, err)
+			return nil, false, fmt.Errorf("read %s: %w", t.src.Name, err)
 		}
 	}
+	return lines, false, nil
 }
 
 func (t *Tailer) flushPartial() []Line {
