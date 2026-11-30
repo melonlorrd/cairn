@@ -111,6 +111,15 @@
             done
             [ "$n" -eq 5 ] || { echo "kubo walked $n batches from the head, want 5"; exit 1; }
           '';
+
+          # openssl derives the public key from our file; it must equal the one Go derived.
+          key-interop = goCheck "key-interop" [ pkgs.openssl ] ''
+            mkdir keys
+            want=$(go run ./internal/nodekey/genkey keys)
+            got=$(openssl pkey -in keys/node.key -pubout -outform DER | tail -c 32 | od -An -tx1 | tr -d " \n")
+            [ "$got" = "$want" ] || { echo "openssl public key $got != ours $want"; exit 1; }
+            openssl pkey -in keys/node.key -noout -text | grep -q 'ED25519 Private-Key'
+          '';
         });
 
       legacyPackages.aarch64-darwin = lab.legacyPackages.aarch64-darwin;

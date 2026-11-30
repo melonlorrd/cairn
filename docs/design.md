@@ -100,6 +100,11 @@ internal/config/
   config.go        core   Default, Parse (strict YAML, then CAIRN_* overrides, then validation)
   load_shell.go    shell  Load: the file, or the defaults when the default path is missing
   config_test.go          defaults, full file, unknown keys, env override, validation, Load
+internal/nodekey/
+  key.go           core   Encode, Decode: PKCS#8 PEM ed25519 key, converted to a libp2p key in memory
+  key_shell.go     shell  Create (random, create-only, 0600), Load (refuses group- or world-readable keys)
+  genkey/main_shell.go    test tool for checks.key-interop: openssl must derive the same public key
+  key_test.go, key_shell_test.go  round trip, rejected encodings, permissions, signing
 internal/atomicfile/
   atomicfile_shell.go shell Replace (temp, fsync, rename, fsync dir), WriteTemp, SyncDir
 internal/verify/
