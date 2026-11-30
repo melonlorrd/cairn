@@ -122,6 +122,8 @@ internal/verify/
 deploy/
   vf.nix                  vfkit-nix project: the cairn-test Linux VM
   blueprints/go.nix       the official Go release for the VM, shared in read-only
+  cairn.service           systemd unit: user cairn (+adm), StateDirectory, no capabilities, read-only fs, no network
+  cairn.sysusers          declares the cairn system user and its adm membership for systemd-sysusers
 flake.nix                 dev shell, build, checks (test -race, lint, interop), apps.test-linux
 .golangci.yml             standard linters + errorlint, gofmt, FCIS rules (depguard, forbidigo)
 docs/                     design.md (this file), log.md (decisions)

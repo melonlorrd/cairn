@@ -41,6 +41,9 @@ func initNode(t *testing.T) node {
 		t.Fatalf("init: %s", out.stderr)
 	}
 	logPath := filepath.Join(t.TempDir(), "auth.log")
+	if err := os.WriteFile(logPath, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
 	return node{dir: dir, log: logPath, cfg: config.Config{StateDir: dir, Sources: []config.Source{{Name: "auth", Path: logPath, Rotated: []string{logPath + ".1"}}}}}
 }
 
@@ -185,6 +188,9 @@ func TestDaemonRestartKeepsExactlyOnce(t *testing.T) {
 
 func TestDaemonStopsWhenAPartFails(t *testing.T) {
 	n := initNode(t)
+	if err := os.Remove(n.log); err != nil {
+		t.Fatal(err)
+	}
 	if err := os.Mkdir(n.log, 0o700); err != nil {
 		t.Fatal(err)
 	}
@@ -216,6 +222,17 @@ func TestDaemonRefuses(t *testing.T) {
 			t.Errorf("runDaemon = %v, want %v", err, sealer.ErrLocked)
 		}
 	})
+	t.Run("configured log missing at startup", func(t *testing.T) {
+		n := initNode(t)
+		if err := os.Remove(n.log); err != nil {
+			t.Fatal(err)
+		}
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		if err := runDaemon(ctx, n.cfg, fastSeal(), fastTiming, slog.New(slog.NewTextHandler(io.Discard, nil))); err == nil || errors.Is(err, context.DeadlineExceeded) || !strings.Contains(err.Error(), n.log) {
+			t.Errorf("runDaemon = %v, want an error naming %s", err, n.log)
+		}
+	})
 	t.Run("no key", func(t *testing.T) {
 		n := initNode(t)
 		if err := os.Remove(filepath.Join(n.dir, nodekey.FileName)); err != nil {
@@ -230,6 +247,9 @@ func TestDaemonRefuses(t *testing.T) {
 func TestDaemonRunsEverySource(t *testing.T) {
 	n := initNode(t)
 	second := filepath.Join(t.TempDir(), "secure")
+	if err := os.WriteFile(second, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
 	n.cfg.Sources = append(n.cfg.Sources, config.Source{Name: "secure", Path: second})
 	stop := n.start(t)
 	n.appendLines(t, authLines(0, 2))

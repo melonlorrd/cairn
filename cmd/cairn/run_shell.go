@@ -47,6 +47,13 @@ func runDaemon(ctx context.Context, cfg config.Config, sc seal.Config, tm timing
 	if zone, _ := time.Now().Zone(); zone != "UTC" {
 		log.Warn("host time zone is not UTC; traditional syslog timestamps are read as UTC", "zone", zone)
 	}
+	// Only at startup: a typo in a configured path would otherwise run silently, sealing nothing
+	// from that source. A file missing later (mid-rotation) is waited for by the tailer.
+	for _, src := range cfg.Sources {
+		if _, err := os.Stat(src.Path); err != nil {
+			return fmt.Errorf("source %q: %w", src.Name, err)
+		}
+	}
 	unlock, err := sealer.Lock(cfg.StateDir)
 	if err != nil {
 		return err

@@ -14,7 +14,7 @@ Early development, milestone **M1** (single node). Not usable as a SIEM yet.
 
 | Done | Not yet |
 |---|---|
-| Canonical batch format, signing, kubo interop check | `cairn run`, the daemon (step 7) |
+| Canonical batch format, signing, kubo interop check | |
 | `verify`: catches edits, deletions, reordering, `seq` gaps, bad signatures, non-canonical encoding, forged chains, truncation against checkpoints | End-to-end test in the Linux VM (step 7) |
 | Sealer: batching, size and field limits, head file, crash-safe commit order, boot clock | |
 | Block store (IPFS-format blocks as files, pins; read by stock kubo in a check) | |
@@ -22,14 +22,77 @@ Early development, milestone **M1** (single node). Not usable as a SIEM yet.
 | auth.log collector: sshd and sudo parsing, reversible escaping, secret redaction, wired to the sealer | |
 | `cairn init`: node key (PKCS#8 PEM, checked with openssl), empty chain, YAML config | |
 | `cairn verify`: local or `--node` identity, `--head`, `--expect` checkpoints, exit 0/1/2 | |
+| `cairn run` under systemd: dedicated user, no capabilities, read-only filesystem; every line sealed exactly once across restarts | |
 
 The full roadmap (M1–M5) is in [`docs/design.md`](docs/design.md#roadmap).
 
 ## Running Cairn
 
-Not possible yet: the daemon and CLI arrive at the end of M1. This section will cover installing
-`cairn init`, `cairn run`, the systemd unit in `deploy/`, configuration (`/etc/cairn/cairn.yaml`,
-`CAIRN_*` environment overrides) and `cairn verify`.
+Requirements: Linux with systemd, and rsyslog writing `/var/log/auth.log`. Debian 12+ and Fedora
+log authentication to journald only, so install it first (`apt install rsyslog`).
+
+1. **Build and install the binary.** From a checkout, with Go 1.27 or `nix develop`:
+
+   ```sh
+   CGO_ENABLED=0 GOOS=linux GOARCH=arm64 go build -o cairn ./cmd/cairn   # or GOARCH=amd64
+   sudo install -m 0755 cairn /usr/local/bin/cairn
+   ```
+
+2. **Create the service user** `cairn` (a system user in the `adm` group, so it can read
+   `auth.log`):
+
+   ```sh
+   sudo install -m 0644 deploy/cairn.sysusers /usr/lib/sysusers.d/cairn.conf
+   sudo systemd-sysusers
+   ```
+
+3. **Initialise the node as that user.** This creates the node key and an empty chain; `cairn run`
+   refuses to start without them.
+
+   ```sh
+   sudo install -d -o cairn -g cairn -m 0700 /var/lib/cairn
+   sudo -u cairn cairn init
+   ```
+
+   **Record the printed node ID somewhere off this machine.** `cairn verify --node <id>` with that
+   ID catches a chain re-signed with a replaced key, which the local key alone cannot.
+
+4. **Install and start the service:**
+
+   ```sh
+   sudo install -m 0644 deploy/cairn.service /etc/systemd/system/cairn.service
+   sudo systemctl daemon-reload
+   sudo systemctl enable --now cairn
+   ```
+
+5. **Check it:**
+
+   ```sh
+   systemctl status cairn
+   journalctl -u cairn
+   sudo -u cairn cairn verify --node <id>
+   ```
+
+**Configuration** is optional. Without `/etc/cairn/cairn.yaml`, the defaults apply (state in
+`/var/lib/cairn`, `/var/log/auth.log` with `auth.log.1` as its rotated name). Unknown keys are an
+error. `CAIRN_STATE_DIR` overrides the state directory.
+
+```yaml
+state_dir: /var/lib/cairn
+sources:
+  - name: auth
+    path: /var/log/auth.log
+    rotated: [/var/log/auth.log.1]
+```
+
+Notes:
+
+- Traditional syslog timestamps (`Nov 29 15:34:22`) are read as UTC; `cairn run` warns if the host's
+  zone isn't UTC.
+- The node key is PKCS#8 PEM: `sudo openssl pkey -in /var/lib/cairn/node.key -noout -text` (OpenSSL
+  3; macOS's built-in LibreSSL can't read ed25519 keys).
+- The unit runs without capabilities, with a read-only filesystem except `/var/lib/cairn`, and no
+  network (M1 keeps the chain on the node; see `docs/design.md`).
 
 ## Development
 
@@ -57,7 +120,7 @@ What to run when, and how the Linux VM works: [`docs/testing.md`](docs/testing.m
 | `internal/store` | Block store and pin set |
 | `internal/collect` | The auth.log collector: tailer, parser, escaping, redaction, the loop |
 | `internal/atomicfile` | Crash-safe file replacement, shared by the head file and the store |
-| `deploy/` | vfkit-nix VM definitions (later: the systemd unit and the multi-node demo) |
+| `deploy/` | The systemd unit and sysusers file; vfkit-nix VM definitions (later: the multi-node demo) |
 | `docs/` | Design, decisions, testing |
 
 The code follows *functional core, imperative shell*: files ending in `_shell.go` do I/O, every

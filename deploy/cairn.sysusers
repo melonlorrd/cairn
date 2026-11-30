@@ -1,0 +1,4 @@
+# Install as /usr/lib/sysusers.d/cairn.conf, then run systemd-sysusers.
+# Membership in adm lets the service read /var/log/auth.log (root:adm 0640).
+u cairn - "Cairn log sealer" /var/lib/cairn
+m cairn adm

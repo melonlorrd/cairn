@@ -1,0 +1,45 @@
+[Unit]
+Description=Cairn: tamper-evident sealing of auth logs
+After=rsyslog.service
+
+[Service]
+Type=simple
+ExecStart=/usr/local/bin/cairn run
+# A signal stop exits 0; only real errors restart. A restart resumes from the sealed head.
+Restart=on-failure
+RestartSec=5
+
+User=cairn
+Group=cairn
+# /var/log/auth.log is root:adm 0640.
+SupplementaryGroups=adm
+StateDirectory=cairn
+StateDirectoryMode=0700
+UMask=0077
+
+# The process needs no privilege beyond its user: no capabilities, a read-only filesystem
+# except its state directory, and no network in M1 (M3 adds AF_INET/AF_INET6 for peers).
+CapabilityBoundingSet=
+AmbientCapabilities=
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+RestrictAddressFamilies=AF_UNIX
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+
+[Install]
+WantedBy=multi-user.target
