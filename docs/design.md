@@ -37,7 +37,7 @@ flowchart TD
 | Responder | `internal/respond` | Evidence bundles, actions, notifications. |
 | Mesh | `internal/mesh` | libp2p pubsub: heartbeats, chain heads, alerts. |
 | Verify | `internal/verify` | Chain verification. |
-| CLI | `cmd/cairn` | One binary: `cairn init`, `cairn run` (the daemon), `cairn verify`; later `get`, `query`, `rules`, `reindex`. |
+| CLI | `cmd/cairn` | One binary and the only interface (no web UI): `cairn init`, `cairn run` (the daemon), `cairn verify`; M2 adds `get`, `status`, `query`, `timeline`; later `reindex`. |
 
 Other dirs: `internal/event` (shared Event type), `rules/` (built-in rules), `deploy/` (vfkit-nix VM definitions; later the systemd unit and the multi-node demo).
 
@@ -249,20 +249,11 @@ incident-<rfc3339>-<rule>/
   meta.json    # agent version, deploy SHA, chain head CID at capture
 ```
 
-Rule format (in `rules/`; each rule needs a fixture in `internal/detect/testdata/`):
+Rules are **Sigma** rules (in `rules/`; each rule needs a fixture in `internal/detect/testdata/`): the open, vendor-neutral detection format, so existing community rules can be reused and Cairn's rules work in other SIEMs. Cairn supports a subset, designed at the start of M2: which detection features, how Sigma's field names map to Cairn's events, how windowed thresholds such as SSH brute force are expressed (Sigma's correlation rules), and where Cairn's own evidence and action settings live.
 
-```yaml
-id: ssh_bruteforce
-description: Repeated failed SSH logins from one IP
-severity: high
-match: { source: auth, action: ssh_fail }
-window: 60s
-group_by: [src_ip]
-threshold: 5
-evidence: [auth_tail, ps, ss]
-actions:
-  - block_ip: { field: src_ip, ttl: 1h }   # optional, off by default
-```
+### Review and export (M2)
+
+The CLI is the interface; there is no web UI. `cairn query` and `cairn timeline` filter the sealed events (by time, host, source, action, field), `cairn get <cid>` writes out a batch or an evidence bundle, and `cairn status` shows health (head `seq`, last seal, collector lag, errors). Output is text for people, or **JSON lines** and **CSV** for other tools. Every exported row carries its batch CID and `seq`, so anything found elsewhere can be proven with `cairn verify --expect`. Dashboards, if wanted, are the receiver's choice of tool fed from the exports.
 
 ### Notifiers (M2)
 
@@ -307,7 +298,6 @@ Open for M3: the fetch timeout, how operators clear a freeze, and length-prefixi
 ## Roadmap
 
 - [x] **M1** Single node: collector (auth.log), sealer, IPFS-format block store, `verify`, `cairn init`/`run`, systemd unit, end-to-end test (done 2026-11-30)
-- [ ] **M2** Rules engine, evidence bundles, generic templated webhook notifier
+- [ ] **M2** Rules engine (Sigma subset), evidence bundles, generic templated webhook notifier; CLI `get`, `status`, `query`, `timeline` with JSON lines and CSV export
 - [ ] **M3** Pubsub mesh: heartbeats, head sharing, evidence pinning, batch retention on k holders
-- [ ] **M4** Web UI: timeline, verify button, evidence browser
-- [ ] **M5** Responder actions with audit trail
+- [ ] **M4** Responder actions with audit trail

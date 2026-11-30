@@ -25,7 +25,7 @@ Early development, milestone **M1** (single node). Not usable as a SIEM yet.
 | `cairn run` under systemd: dedicated user, no capabilities, read-only filesystem; every line sealed exactly once across restarts | |
 | End-to-end test (`nix run .#e2e`): real install, real logins, verify, tampering | |
 
-The full roadmap (M1–M5) is in [`docs/design.md`](docs/design.md#roadmap).
+The full roadmap (M1–M4) is in [`docs/design.md`](docs/design.md#roadmap).
 
 ## Running Cairn
 

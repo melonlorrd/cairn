@@ -9,6 +9,19 @@ Newest first. One entry per design decision or non-trivial fix.
 - **Why / what forced it:**
 -->
 
+## 2026-11-30: No web UI; CLI with JSON/CSV export; Sigma rules
+- **Decided:**
+  - **No web UI.** The CLI is the only interface. M2 adds `cairn get` (a batch or evidence bundle), `cairn status` (head `seq`, last seal, collector lag, errors), `cairn query` and `cairn timeline` (filters on time, host, source, action and fields).
+  - **Exports:** text for people, **JSON lines** and **CSV** for other tools. Every row carries its batch CID and `seq`, so anything found elsewhere can be proven against the chain with `verify --expect`. Dashboards, if anyone wants them, are the receiver's tool fed from the exports.
+  - **Rules are Sigma,** a supported subset designed at the start of M2, replacing the custom YAML rule format the design described.
+  - **Roadmap:** the old M4 (web UI) is removed; the old M5 (responder actions) becomes M4.
+- **Alternatives:**
+  - A web UI: a network listener and authentication on a security tool, attacker-controlled log text rendered in a browser (stored XSS risk), a second tech stack, and dashboards are what other tools already do well.
+  - Loki, Prometheus and Grafana: covers review and health well, but too much to set up and maintain for this project.
+  - A standard event schema (OCSF, or ECS for Kibana/OpenSearch): considered; not adopted for now. Adding one later is a mapping function behind another `--format`.
+  - Cairn's own rule format: works, but can't reuse community rules or move rules between SIEMs.
+- **Why / what forced it:** Cairn's unique value is integrity, not display. The CLI is natural for its users (platform engineers), adds no attack surface, and JSON/CSV compose with `jq`, spreadsheets and whatever SIEM someone already runs. Sigma makes detection rules a shared standard instead of a Cairn-only format.
+
 ## 2026-11-30: M1 complete
 - **Decided:** M1 is done. On the final tree, `nix flake check` (test, lint with shellcheck, build, interop, store-interop, key-interop), `nix run .#test-linux -- --fresh` and `nix run .#e2e` all pass. The end-to-end test installs `cairn` as README.md describes, seals real sshd and sudo events under systemd, verifies with `--node`, stops cleanly, restarts without duplicates, and fails verification on edited, deleted and swapped blocks, a wrong node, and truncation checked with `--expect`.
 - **What "done" turned out to mean:**
