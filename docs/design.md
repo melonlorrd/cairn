@@ -306,7 +306,7 @@ Open for M3: the fetch timeout, how operators clear a freeze, and length-prefixi
 
 ## Roadmap
 
-- [ ] **M1** Single node: collector (auth.log), sealer, IPFS store, `verify`
+- [x] **M1** Single node: collector (auth.log), sealer, IPFS-format block store, `verify`, `cairn init`/`run`, systemd unit, end-to-end test (done 2026-11-30)
 - [ ] **M2** Rules engine, evidence bundles, generic templated webhook notifier
 - [ ] **M3** Pubsub mesh: heartbeats, head sharing, evidence pinning, batch retention on k holders
 - [ ] **M4** Web UI: timeline, verify button, evidence browser

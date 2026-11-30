@@ -9,6 +9,21 @@ Newest first. One entry per design decision or non-trivial fix.
 - **Why / what forced it:**
 -->
 
+## 2026-11-30: M1 complete
+- **Decided:** M1 is done. On the final tree, `nix flake check` (test, lint with shellcheck, build, interop, store-interop, key-interop), `nix run .#test-linux -- --fresh` and `nix run .#e2e` all pass. The end-to-end test installs `cairn` as README.md describes, seals real sshd and sudo events under systemd, verifies with `--node`, stops cleanly, restarts without duplicates, and fails verification on edited, deleted and swapped blocks, a wrong node, and truncation checked with `--expect`.
+- **What "done" turned out to mean:**
+  - "A valid chain in IPFS" is IPFS-format blocks in our own store, not a running IPFS daemon (see "Block store"); stock kubo reading the stored chain block for block is a checked fact (`store-interop`).
+  - The failure modes required by the done-line (edit, delete, reorder, `seq` gap, bad signature, non-canonical encoding) are table-driven tests in `internal/verify`; the end-to-end test adds real on-disk tampering.
+- **Known gaps carried into M2 and later:**
+  - On a single node, deleting the newest batches and rewriting the head file still verifies; only `--expect` checkpoints or peer-held heads (M3) catch it. The end-to-end test shows both.
+  - Root on the box can read the key and re-sign a rewritten history; only peer-held heads (M3) catch it.
+  - A password typed as an SSH username is sealed in the clear; redaction is a small pattern list, not a guarantee.
+  - The boot clock is evidence, not a guarantee (root can fake what it reads).
+  - A journald source is undecided: go-systemd's `sdjournal` needs CGO.
+  - A source removed from the config stays in every batch's cursor.
+  - `nix run .#e2e` runs only on Apple Silicon (vfkit); Linux hosts get it with the docker compose work.
+- **Why / what forced it:** Recorded so M2 starts from what M1 actually guarantees, not from what its one-line goal suggested.
+
 ## 2026-11-30: CLI shape, configuration, verify defaults, end-to-end test
 - **Decided:**
   - **One binary,** `cairn`, with subcommands (`init`, `run`, `verify`, `version`), instead of separate `cairnd` and `cairn`.

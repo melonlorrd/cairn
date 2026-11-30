@@ -51,6 +51,7 @@ After a design decision or non-trivial fix, remind me to log it in `docs/log.md`
 
 ## Project context
 - **What it is:** see `docs/design.md`.
-- **Current milestone:** M1 — single node: auth.log collector, sealer, IPFS store, `cairn verify`. Done: format, signing, verify, sealer, block store, auth.log collector (steps 1–6). Next: CLI (`cairn init`, `cairnd`, `cairn verify`) and the end-to-end test in the Linux VM (7).
+- **Current milestone:** M2 — rules engine, evidence bundles, generic templated webhook notifier (see `docs/design.md`). Not started; its design questions and "done when" come first.
 - **Known gaps / open questions:** see the "Known gap" and "Open" lines in `docs/log.md`.
-- **M1 done when:** sealing auth.log events produces a valid chain in IPFS, and `cairn verify` passes on it and fails on edit, delete, reorder, `seq` gap, bad signature and non-canonical encoding, each with a table-driven test; `nix flake check` is green.
+- **M1:** done 2026-11-30 (see the "M1 complete" entry in `docs/log.md`).
+- **M2 done when:** to be agreed before M2 starts.
