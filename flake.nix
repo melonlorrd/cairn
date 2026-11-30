@@ -75,7 +75,8 @@
             go test -race ./...
           '';
 
-          lint = goCheck "lint" [ pkgs.golangci-lint ] ''
+          lint = goCheck "lint" [ pkgs.golangci-lint pkgs.shellcheck ] ''
+            shellcheck deploy/e2e.sh
             export GOLANGCI_LINT_CACHE=$TMPDIR/golangci-cache
             golangci-lint run ./...
             # Linux-only files never compile on a macOS dev machine; type-check and lint them too.
@@ -127,7 +128,7 @@
       apps = forAllSystems (pkgs:
         let
           inherit (pkgs.stdenv.hostPlatform) system isLinux;
-          app = script: { type = "app"; program = "${script}/bin/test-linux"; };
+          app = script: { type = "app"; program = "${script}/bin/${script.name}"; };
           inVM = pkgs.writeShellApplication {
             name = "test-linux";
             runtimeInputs = [ vf pkgs.git ];
@@ -154,9 +155,31 @@
             name = "test-linux";
             text = ''echo "test-linux needs an Apple Silicon Mac (vfkit) or a Linux host" >&2; exit 1'';
           };
+          e2eInVM = pkgs.writeShellApplication {
+            name = "e2e";
+            runtimeInputs = [ vf pkgs.git (goFor pkgs) ];
+            text = ''
+              root=$(git rev-parse --show-toplevel)
+              cd "$root"
+              export VF_FLAKE="$root"
+              mkdir -p .e2e
+              CGO_ENABLED=0 GOOS=linux GOARCH=arm64 go build -o .e2e/cairn ./cmd/cairn
+              vf cairn-e2e destroy --data >/dev/null 2>&1 || true
+              vf cairn-e2e up
+              status=0
+              vf cairn-e2e ssh -- bash /mnt/project/deploy/e2e.sh || status=$?
+              if [ "''${1:-}" != "--keep" ]; then vf cairn-e2e destroy --data; fi
+              exit "$status"
+            '';
+          };
+          e2eUnsupported = pkgs.writeShellApplication {
+            name = "e2e";
+            text = ''echo "e2e needs an Apple Silicon Mac (vfkit); on Linux hosts it comes with the docker compose work" >&2; exit 1'';
+          };
         in
         {
           test-linux = app (if isLinux then native else if system == "aarch64-darwin" then inVM else unsupported);
+          e2e = app (if system == "aarch64-darwin" then e2eInVM else e2eUnsupported);
         });
 
       devShells = forAllSystems (pkgs: {

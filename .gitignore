@@ -19,3 +19,6 @@ coverage.html
 
 # macOS Finder metadata
 .DS_Store
+
+# cross-compiled binary for nix run .#e2e
+/.e2e/

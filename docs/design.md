@@ -96,6 +96,7 @@ internal/collect/
   redact_test.go          one case per pattern, false positives, no hash of the unredacted line
   run_shell.go     shell  Run: on each tick poll (at most 1 MiB), parse in UTC, send to the sealer; blocks with it
   run_test.go             parsed lines, no reading while blocked, cancel, read errors, UTC stamps
+  fixture_test.go         real Debian 13 lines (testdata/debian13-auth.log, captured by e2e) parse as expected
 internal/store/
   core.go          core   blockKey (base32 of the full CID), shard (two characters before the last)
   store_shell.go   shell  Open, Put (block, then pin), Get (absent -> ErrMissingBlock), Pinned, Unpin
@@ -124,6 +125,7 @@ deploy/
   blueprints/go.nix       the official Go release for the VM, shared in read-only
   cairn.service           systemd unit: user cairn (+adm), StateDirectory, no capabilities, read-only fs, no network
   cairn.sysusers          declares the cairn system user and its adm membership for systemd-sysusers
+  e2e.sh                  the M1 acceptance check, run in the cairn-e2e VM by `nix run .#e2e`
 flake.nix                 dev shell, build, checks (test -race, lint, interop), apps.test-linux
 .golangci.yml             standard linters + errorlint, gofmt, FCIS rules (depguard, forbidigo)
 docs/                     design.md (this file), log.md (decisions)

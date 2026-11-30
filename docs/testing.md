@@ -6,12 +6,14 @@ Every test entry point is a plain Nix command; none needs an AI agent.
 |---|---|---|---|
 | `nix flake check` | `go test -race ./...`, golangci-lint (also type-checked and linted for Linux), the build, and two kubo checks: the golden batch re-encodes identically, and a chain exported from our store is accepted block for block and walked from head to genesis | Nix sandbox on the host, no network, no VM | about 1 min |
 | `nix run .#test-linux` | `go test -race -count=1 ./...` on Linux, so `//go:build linux` code actually runs | Apple Silicon Mac: the `cairn-test` vfkit VM. Linux host: natively | warm about 10 s, first run or `--fresh` about 1–2 min |
+| `nix run .#e2e` | The M1 acceptance check: installs `cairn` as README.md describes (sysusers, `cairn init` as user `cairn`, the systemd unit), seals real sshd and sudo events, checks `verify --node`, a clean stop and a lossless restart, then tampers with copies of the chain (edited, deleted and swapped blocks, wrong node, truncation with and without `--expect`). Also refreshes the parser fixture from the real lines. | Apple Silicon Mac: a fresh `cairn-e2e` VM, destroyed afterwards (`-- --keep` keeps it). Linux hosts: comes with the docker compose work | about 70 s |
 
 ## When each is required
 
 - **Every change:** `nix flake check` passes.
 - **A change touching Linux-specific code** also needs `nix run .#test-linux` to pass. Linux-specific means `*_linux*` files, `flock`, the clocks, the log tailer, anything reading `/proc` or `/var/log`, and anything that behaves differently under systemd. On a Mac, `nix flake check` only *type-checks* that code; it never runs it.
-- **Before closing a milestone:** `nix run .#test-linux -- --fresh`, so the result doesn't depend on leftover VM state.
+- **A change to `deploy/`, the daemon (`cmd/cairn` `run`), the parser or `verify`** also needs `nix run .#e2e`. If it rewrote `internal/collect/testdata/debian13-auth.log`, review and commit the new lines.
+- **Before closing a milestone:** `nix run .#test-linux -- --fresh` and `nix run .#e2e`, so the result doesn't depend on leftover VM state.
 
 ## The Linux test VM (macOS)
 

@@ -15,7 +15,7 @@ Early development, milestone **M1** (single node). Not usable as a SIEM yet.
 | Done | Not yet |
 |---|---|
 | Canonical batch format, signing, kubo interop check | |
-| `verify`: catches edits, deletions, reordering, `seq` gaps, bad signatures, non-canonical encoding, forged chains, truncation against checkpoints | End-to-end test in the Linux VM (step 7) |
+| `verify`: catches edits, deletions, reordering, `seq` gaps, bad signatures, non-canonical encoding, forged chains, truncation against checkpoints | |
 | Sealer: batching, size and field limits, head file, crash-safe commit order, boot clock | |
 | Block store (IPFS-format blocks as files, pins; read by stock kubo in a check) | |
 | auth.log tailer: rotation, copytruncate, resume from the sealed cursor | |
@@ -23,6 +23,7 @@ Early development, milestone **M1** (single node). Not usable as a SIEM yet.
 | `cairn init`: node key (PKCS#8 PEM, checked with openssl), empty chain, YAML config | |
 | `cairn verify`: local or `--node` identity, `--head`, `--expect` checkpoints, exit 0/1/2 | |
 | `cairn run` under systemd: dedicated user, no capabilities, read-only filesystem; every line sealed exactly once across restarts | |
+| End-to-end test (`nix run .#e2e`): real install, real logins, verify, tampering | |
 
 The full roadmap (M1–M5) is in [`docs/design.md`](docs/design.md#roadmap).
 
@@ -103,6 +104,7 @@ Mac (they run in a [vfkit-nix](https://github.com/melonlorrd/vfkit-nix) VM) or a
 nix develop               # dev shell: Go 1.27, gopls, golangci-lint, and vf on Apple Silicon
 nix flake check           # tests with -race, lint (also for Linux), build, kubo interop
 nix run .#test-linux      # the test suite on Linux; add -- --fresh for a clean VM
+nix run .#e2e             # M1 acceptance: install, seal real logins, verify, tamper (fresh VM)
 nix build                 # ./result/bin/cairn
 ```
 

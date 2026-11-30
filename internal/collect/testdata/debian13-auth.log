@@ -1,0 +1,9 @@
+2026-11-30T15:26:58.616092+00:00 web-1 sudo: alice : PWD=/home/alice ; USER=root ; COMMAND=/usr/sbin/useradd -m e2euser
+2026-11-30T15:26:58.641807+00:00 web-1 sudo: alice : PWD=/home/alice ; USER=root ; COMMAND=/usr/sbin/chpasswd
+2026-11-30T15:27:00.259977+00:00 web-1 sshd-session[1433]: Failed password for e2euser from 127.0.0.1 port 56334 ssh2
+2026-11-30T15:27:01.486794+00:00 web-1 sshd-session[1438]: Invalid user nosuchuser from 127.0.0.1 port 56346
+2026-11-30T15:27:03.562522+00:00 web-1 sshd-session[1438]: Failed password for invalid user nosuchuser from 127.0.0.1 port 56346 ssh2
+2026-11-30T15:27:05.263576+00:00 web-1 sshd-session[1443]: Accepted publickey for alice from 127.0.0.1 port 56360 ssh2: ED25519 SHA256:TUE2EkqHZs0U59XHWsQoWKvQtVh5OU6Tb7Ptpfc2c0c
+2026-11-30T15:27:05.300058+00:00 web-1 sudo: alice : PWD=/home/alice ; USER=root ; COMMAND=/usr/bin/true
+2026-11-30T15:27:05.309981+00:00 web-1 sudo: alice : TTY=pts/0 ; PWD=/home/alice ; USER=root ; COMMAND=/usr/bin/id
+2026-11-30T15:27:05.330345+00:00 web-1 sudo: alice : PWD=/home/alice ; USER=root ; COMMAND=/usr/bin/stat -c %s /var/log/auth.log
