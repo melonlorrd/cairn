@@ -96,6 +96,10 @@ internal/store/
   store_shell.go   shell  Open, Put (block, then pin), Get (absent -> ErrMissingBlock), Pinned, Unpin
   export/main_shell.go    test tool: a sealed chain as stored, one file per block, for checks.store-interop
   store_test.go           real files in a temp dir: round trips, pins, reopen, deleted or edited blocks
+internal/config/
+  config.go        core   Default, Parse (strict YAML, then CAIRN_* overrides, then validation)
+  load_shell.go    shell  Load: the file, or the defaults when the default path is missing
+  config_test.go          defaults, full file, unknown keys, env override, validation, Load
 internal/atomicfile/
   atomicfile_shell.go shell Replace (temp, fsync, rename, fsync dir), WriteTemp, SyncDir
 internal/verify/

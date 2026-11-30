@@ -9,6 +9,24 @@ Newest first. One entry per design decision or non-trivial fix.
 - **Why / what forced it:**
 -->
 
+## 2026-11-30: CLI shape, configuration, verify defaults, end-to-end test
+- **Decided:**
+  - **One binary,** `cairn`, with subcommands (`init`, `run`, `verify`, `version`), instead of separate `cairnd` and `cairn`.
+  - **Node key:** `<state dir>/node.key`, mode 0600, as PKCS#8 PEM (`-----BEGIN PRIVATE KEY-----`): readable by `openssl`, the Go standard library and Kubo's key import; converted to a libp2p key in code. Rejected: libp2p's protobuf format (opaque outside the libp2p/IPFS world) and a raw seed (a format of our own).
+  - **Configuration:** YAML at `/etc/cairn/cairn.yaml` (`go.yaml.in/yaml/v3`, a new module, approved), parsed strictly (unknown keys are an error), with `CAIRN_*` environment overrides.
+  - **No config file at the default path** means built-in defaults (state `/var/lib/cairn`, source `auth` at `/var/log/auth.log` with `auth.log.1` rotated), logged; a missing file given with `--config` is an error.
+  - **A node key readable by group or others is refused,** as `ssh` refuses loose private keys, with the `chmod` to run.
+  - **`cairn verify`** defaults to the local state (head from the head file, expected node ID from the local key), with `--node`, `--head` and repeatable `--expect seq=N,cid=…` overrides. Exit 0 on success, 1 on a verification failure, 2 on usage errors. Its help says that `--node` with an ID recorded at init time is the stronger check, since root on the box could replace key and chain together.
+  - **The daemon** (`cairn run`) stops on SIGTERM/SIGINT, logs with `slog` to stderr, warns when the host's zone isn't UTC, runs as root or in the `adm` group, and ships with a minimal systemd unit in `deploy/`.
+  - **End-to-end test:** `nix run .#e2e` cross-compiles `cairn` for Linux, runs it under systemd in the test VM against real ssh and sudo events, checks that verify passes, then tampers with stored blocks and checks that verify fails each time. The real lines it sees become parser fixtures. On a Linux host this comes with the docker compose work.
+- **Alternatives:**
+  - Flags and environment only in M1: no new module, but the design called for a config file.
+  - JSON: standard library, but awkward to edit by hand.
+  - Two binaries: two builds to keep in step.
+  - `verify` always requiring `--node`: safer, more friction.
+  - The end-to-end test inside `test-linux`: slower for every Linux test run.
+- **Why / what forced it:** M1 is done only when a real chain, sealed from real auth.log events, verifies and fails on tampering; the end-to-end test is that proof.
+
 ## 2026-11-30: Collector loop, bounded polls, cursor handover, every source in every batch
 - **Decided:**
   - **Loop:** the collector loop lives in `internal/collect` (a shell `Run` that polls every 250ms, parses each line and sends it to the sealer); the CLI only starts it.
