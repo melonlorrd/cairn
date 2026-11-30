@@ -14,13 +14,14 @@ Early development, milestone **M1** (single node). Not usable as a SIEM yet.
 
 | Done | Not yet |
 |---|---|
-| Canonical batch format, signing, kubo interop check | `cairn run` (the daemon) and `cairn verify` (step 7) |
+| Canonical batch format, signing, kubo interop check | `cairn run`, the daemon (step 7) |
 | `verify`: catches edits, deletions, reordering, `seq` gaps, bad signatures, non-canonical encoding, forged chains, truncation against checkpoints | End-to-end test in the Linux VM (step 7) |
 | Sealer: batching, size and field limits, head file, crash-safe commit order, boot clock | |
 | Block store (IPFS-format blocks as files, pins; read by stock kubo in a check) | |
 | auth.log tailer: rotation, copytruncate, resume from the sealed cursor | |
 | auth.log collector: sshd and sudo parsing, reversible escaping, secret redaction, wired to the sealer | |
 | `cairn init`: node key (PKCS#8 PEM, checked with openssl), empty chain, YAML config | |
+| `cairn verify`: local or `--node` identity, `--head`, `--expect` checkpoints, exit 0/1/2 | |
 
 The full roadmap (M1–M5) is in [`docs/design.md`](docs/design.md#roadmap).
 

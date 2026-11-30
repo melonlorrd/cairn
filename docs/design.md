@@ -53,7 +53,8 @@ cmd/cairn/
   dispatch.go      core   dispatch(args, version) → plan: a command with parsed flags, or a finished outcome
   main_shell.go    shell  main(): carries out the plan, writes stdout/stderr, exits
   init_shell.go    shell  runInit: config, state dir (0700), lock, refuse existing key or head, key, empty head
-  main_test.go, init_test.go  dispatch plans; init fresh, twice, over a head, locked, bad config
+  verify_shell.go  shell  runVerify: expected node (--node or local key), head (--head or head file), Walk the store
+  main_test.go, init_test.go, verify_test.go  dispatch plans; init cases; verify on a real stored chain: intact, wrong node, checkpoints, edited and deleted blocks, empty chain, no key
 internal/event/
   event.go         core   Event type
 internal/seal/

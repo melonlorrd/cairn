@@ -119,3 +119,20 @@ func snapshot(t *testing.T, dir string) []byte {
 	}
 	return all
 }
+
+func TestInitRefusesLooseStateDir(t *testing.T) {
+	dir, env := stateEnv(t)
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	out := runInit(absentConfig(t), false, env)
+	if out.code != 1 || !strings.Contains(out.stderr, "chmod 700 "+dir) {
+		t.Errorf("exit %d %q, want 1 with the chmod hint", out.code, out.stderr)
+	}
+	if _, err := os.Stat(filepath.Join(dir, nodekey.FileName)); !os.IsNotExist(err) {
+		t.Error("init created a key in a loose state dir")
+	}
+}

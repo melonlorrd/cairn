@@ -62,3 +62,31 @@ func TestDispatchInit(t *testing.T) {
 		})
 	}
 }
+
+func TestDispatchVerify(t *testing.T) {
+	const id = "12D3KooWK99VoVxNE7XzyBwXEzW7xhK7Gpv85r9F3V3fyKSUKPH5"
+	const c = "baguqeera7h7mdtwkzbtqv6rqd5xzun7auqotw6f2ptht7fg73x6p74dxiwzq"
+	got := dispatch([]string{"verify"}, "dev")
+	if got.cmd != "verify" || got.config != "/etc/cairn/cairn.yaml" || got.explicit || got.node != "" || got.head.Defined() || got.checkpoints != nil {
+		t.Errorf("defaults: plan %+v", got)
+	}
+	got = dispatch([]string{"verify", "--config", "/srv/c.yaml", "--node", id, "--head", c, "--expect", "seq=3,cid=" + c, "--expect", "seq=0,cid=" + c}, "dev")
+	if got.cmd != "verify" || !got.explicit || got.node.String() != id || got.head.String() != c || len(got.checkpoints) != 2 ||
+		got.checkpoints[0].Seq != 3 || got.checkpoints[1].Seq != 0 || got.checkpoints[0].CID.String() != c {
+		t.Errorf("all flags: plan %+v", got)
+	}
+	for _, args := range [][]string{
+		{"verify", "--expect", "seq=3"},
+		{"verify", "--expect", "seq=x,cid=" + c},
+		{"verify", "--expect", "seq=-1,cid=" + c},
+		{"verify", "--expect", "cid=" + c + ",seq=3"},
+		{"verify", "--expect", "seq=3,cid=nope"},
+		{"verify", "--node", "nope"},
+		{"verify", "--head", "nope"},
+		{"verify", "extra"},
+	} {
+		if got := dispatch(args, "dev"); got.cmd != "" || got.out.code != 2 || !strings.Contains(got.out.stderr, "Usage") {
+			t.Errorf("%v: plan %+v, want exit 2 with usage", args[1:], got)
+		}
+	}
+}

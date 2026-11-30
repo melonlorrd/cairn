@@ -12,8 +12,11 @@ var version = "dev"
 func main() {
 	p := dispatch(os.Args[1:], version)
 	o := p.out
-	if p.cmd == "init" {
+	switch p.cmd {
+	case "init":
 		o = runInit(p.config, p.explicit, environ())
+	case "verify":
+		o = runVerify(p, environ())
 	}
 	code := o.code
 	if _, err := os.Stdout.WriteString(o.stdout); err != nil {

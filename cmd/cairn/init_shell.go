@@ -30,6 +30,11 @@ func runInit(configPath string, explicit bool, env map[string]string) outcome {
 	if err := os.MkdirAll(cfg.StateDir, 0o700); err != nil {
 		return fail(1, err)
 	}
+	if info, err := os.Stat(cfg.StateDir); err != nil {
+		return fail(1, err)
+	} else if mode := info.Mode().Perm(); mode&0o077 != 0 {
+		return fail(1, fmt.Errorf("state dir %s is mode %o; run: chmod 700 %s", cfg.StateDir, mode, cfg.StateDir))
+	}
 	unlock, err := sealer.Lock(cfg.StateDir)
 	if err != nil {
 		return fail(1, err)
