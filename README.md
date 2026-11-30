@@ -14,19 +14,20 @@ Early development, milestone **M1** (single node). Not usable as a SIEM yet.
 
 | Done | Not yet |
 |---|---|
-| Canonical batch format, signing, kubo interop check | `cairnd`, `cairn init`, `cairn verify` CLI (step 7) |
+| Canonical batch format, signing, kubo interop check | `cairn run` (the daemon) and `cairn verify` (step 7) |
 | `verify`: catches edits, deletions, reordering, `seq` gaps, bad signatures, non-canonical encoding, forged chains, truncation against checkpoints | End-to-end test in the Linux VM (step 7) |
 | Sealer: batching, size and field limits, head file, crash-safe commit order, boot clock | |
 | Block store (IPFS-format blocks as files, pins; read by stock kubo in a check) | |
 | auth.log tailer: rotation, copytruncate, resume from the sealed cursor | |
 | auth.log collector: sshd and sudo parsing, reversible escaping, secret redaction, wired to the sealer | |
+| `cairn init`: node key (PKCS#8 PEM, checked with openssl), empty chain, YAML config | |
 
 The full roadmap (M1–M5) is in [`docs/design.md`](docs/design.md#roadmap).
 
 ## Running Cairn
 
 Not possible yet: the daemon and CLI arrive at the end of M1. This section will cover installing
-`cairnd`, `cairn init`, the systemd unit in `deploy/`, configuration (`/etc/cairn/cairn.yaml`,
+`cairn init`, `cairn run`, the systemd unit in `deploy/`, configuration (`/etc/cairn/cairn.yaml`,
 `CAIRN_*` environment overrides) and `cairn verify`.
 
 ## Development

@@ -37,7 +37,7 @@ flowchart TD
 | Responder | `internal/respond` | Evidence bundles, actions, notifications. |
 | Mesh | `internal/mesh` | libp2p pubsub: heartbeats, chain heads, alerts. |
 | Verify | `internal/verify` | Chain verification. |
-| CLI | `cmd/cairn` | `cairnd` daemon and `cairn` (verify, get, query, rules, reindex). |
+| CLI | `cmd/cairn` | One binary: `cairn init`, `cairn run` (the daemon), `cairn verify`; later `get`, `query`, `rules`, `reindex`. |
 
 Other dirs: `internal/event` (shared Event type), `rules/` (built-in rules), `deploy/` (vfkit-nix VM definitions; later the systemd unit and the multi-node demo).
 
@@ -50,9 +50,10 @@ The code follows **functional core, imperative shell** (see conventions). **Core
 
 ```
 cmd/cairn/
-  dispatch.go      core   dispatch(args, version) → outcome{stdout, stderr, code}
-  main_shell.go    shell  main(): reads os.Args, writes stdout/stderr, exits
-  main_test.go            table-driven tests of dispatch
+  dispatch.go      core   dispatch(args, version) → plan: a command with parsed flags, or a finished outcome
+  main_shell.go    shell  main(): carries out the plan, writes stdout/stderr, exits
+  init_shell.go    shell  runInit: config, state dir (0700), lock, refuse existing key or head, key, empty head
+  main_test.go, init_test.go  dispatch plans; init fresh, twice, over a head, locked, bad config
 internal/event/
   event.go         core   Event type
 internal/seal/
