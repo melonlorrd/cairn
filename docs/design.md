@@ -284,7 +284,7 @@ Open for M3: the fetch timeout, how operators clear a freeze, and length-prefixi
 
 ## Stack and conventions
 
-- Go 1.27, module path `melonlorrd/cairn`. Blocks are stored with the stdlib (no Kubo, no boxo); go-libp2p (keys now, pubsub in M3), `modernc.org/sqlite` (no CGO), `go.yaml.in/yaml/v3`, `log/slog`. File tailing and the CLI use the stdlib only (own tailer; `flag`, no cobra). A journald source is undecided: go-systemd's `sdjournal` needs CGO, which the rules forbid.
+- Go 1.27, module path `melonlorrd/cairn`. Blocks are stored with the stdlib (no Kubo, no boxo); go-libp2p (keys now, pubsub in M3), `modernc.org/sqlite` (no CGO), `go.yaml.in/yaml/v3`, `log/slog`. File tailing and the CLI use the stdlib only (own tailer; `flag`, no cobra). A journald source (M5) is undecided: go-systemd's `sdjournal` needs CGO, which the rules forbid, and journald cursors aren't file byte ranges, so the batch cursor may need a format change.
 - Tooling lives in `flake.nix` (no Makefile). `nix develop` (or direnv) gives the dev shell; `nix build` builds; `nix flake check` runs the tests (`-race`), lint (also type-checked for Linux), the build and the kubo interop check; `nix run .#test-linux` runs the tests on Linux (a vfkit-nix VM on Apple Silicon, natively on a Linux host). A change is done when `nix flake check` passes, and `nix run .#test-linux` too if it touches Linux-specific code (see `docs/testing.md`). Planned: `nix run .#demo` and `nix run .#e2e` on multiple nodes, as vfkit-nix fleets on a Mac and docker compose on a Linux host, with the scenarios written once.
 - **Functional core, imperative shell.** Decisions (parsing, redaction, batching, encoding, CIDs, verification, rule evaluation) are pure functions over values: no I/O, no clock, no randomness, no globals. The shell (files, IPFS, network, `time.Now`, signals) gathers inputs, calls the core and performs the effects the core asks for. Core code is tested with plain values, without mocks.
 - No comments that restate the code. Names and structure carry the meaning; a comment is only for a *why* the code can't show (a non-obvious constraint, a spec reference, a rejected alternative).
@@ -301,3 +301,4 @@ Open for M3: the fetch timeout, how operators clear a freeze, and length-prefixi
 - [ ] **M2** Rules engine (Sigma subset), evidence bundles, generic templated webhook notifier; CLI `get`, `status`, `query`, `timeline` with JSON lines and CSV export
 - [ ] **M3** Pubsub mesh: heartbeats, head sharing, evidence pinning, batch retention on k holders
 - [ ] **M4** Responder actions with audit trail
+- [ ] **M5** More sources: journald and the Kubernetes audit log
