@@ -77,6 +77,11 @@ internal/sealer/
   clock_other_shell.go shell NewClock off Linux: Go monotonic clock, no boot id
   clock_shell.go   shell  the monotonic clock both fall back to
   sealer_test.go          fake store/head/clock: startup refusals, order, retry, crash points
+internal/collect/
+  core.go          core   splitLines (offsets, held-back partial, forced split), fingerprint, resumeFrom
+  core_test.go            line splitting edges; resume: same file, rotated, gone, reused inode, shrunk
+  tailer_shell.go  shell  OpenTailer (resume from the cursor), Poll: read new lines, follow rename rotation and copytruncate
+  tailer_test.go          real files in a temp dir: appends, partial lines, rotation, truncate, resume, late path
 internal/store/
   core.go          core   blockKey (base32 of the full CID), shard (two characters before the last)
   store_shell.go   shell  Open, Put (block, then pin), Get (absent -> ErrMissingBlock), Pinned, Unpin

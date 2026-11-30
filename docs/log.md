@@ -9,6 +9,22 @@ Newest first. One entry per design decision or non-trivial fix.
 - **Why / what forced it:**
 -->
 
+## 2026-11-29: Collector tails auth.log files; rotation and resume rules
+- **Decided:**
+  - **Source:** M1 reads `/var/log/auth.log`, which needs rsyslog. Debian 12+ and Fedora log authentication to journald only, so rsyslog is a stated requirement and the test VM installs it. A journald source comes later.
+  - **Detecting new data:** poll every 250ms (stat, read new bytes).
+  - **Rotation:** with rename-and-create, the old file is read to its end (its last partial line emitted), then the new file from 0. With copytruncate (same inode, smaller than our offset, or a changed fingerprint), restart at 0.
+  - **Resume:** from the head batch's cursor. If the cursor's file is no longer at the path, search the configured rotated names (`auth.log.1`; `.gz` is skipped) by device, inode and fingerprint, finish it, then continue with the current file. If it's nowhere, warn and start the current file at 0: a visible gap in the cursor, never a silent one.
+  - **New chain:** start at the beginning of the current file, sealing recent pre-install history.
+  - **Lines:** held until `\n`; a line that reaches 64 KiB without one is emitted at that length so memory stays bounded.
+- **Alternatives:**
+  - journald now: native reading needs CGO; `journalctl -o json` uses journald cursors, not the file cursor we sealed.
+  - inotify: Linux-only syscalls, unreliable on some filesystems, still needs polling as a fallback.
+  - Jumping to the current file after a crash during rotation: loses the rest of the old file.
+  - Starting a new chain at the end of the file: drops recent history.
+- **Why / what forced it:** The file cursor design (device, inode, first-line fingerprint, byte ranges) is what makes skipped or truncated log ranges visible; the tailer has to follow it exactly.
+- **Known gaps:** lines written between logrotate's copy and its truncate are lost (a race in copytruncate itself). A forced 64 KiB split is the only case where a cursor segment ends mid-line.
+
 ## 2026-11-29: Block store: our own files, no network and no IPNS in M1
 - **Decided:**
   - **Backend:** `cairnd` keeps blocks itself, standard library only: one file per block under `<state dir>/blocks/<shard>/`, sharded like flatfs, each written atomically (temp file, fsync, rename, fsync dir; a new shard dir also fsyncs its parent). The atomic-write helpers moved from the head file code into `internal/atomicfile` and are shared. No IPFS daemon and no network in M1; M3 adds peer networking on the go-libp2p already in use.
